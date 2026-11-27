@@ -1,0 +1,237 @@
+"""Run with: python3 server.py   then open http://localhost:8000"""
+
+import json
+import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlparse
+
+import research
+import rules
+import services
+import sheets
+import store
+
+PORT = 8000
+PAGE = Path(__file__).parent / "static" / "index.html"
+
+
+class UserError(Exception):
+    """A problem with what was typed in; the message is shown on screen."""
+
+
+def _text(data, key, label, required=False):
+    value = str(data.get(key) or "").strip()
+    if required and not value:
+        raise UserError(f"{label} is required.")
+    return value
+
+
+def _url(value, label, domain=None):
+    if not value:
+        return ""
+    if "://" not in value:
+        value = "https://" + value
+    parts = urlparse(value)
+    host = (parts.hostname or "").lower()
+    if parts.scheme not in ("http", "https") or "." not in host:
+        raise UserError(f"{label} is not a valid web address.")
+    if domain and host != domain and not host.endswith("." + domain):
+        raise UserError(f"{label} must be a {domain} address.")
+    return value
+
+
+def _employees(value):
+    if value in (None, ""):
+        return None
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        raise UserError("Employee count must be a whole number.")
+    if number < 1:
+        raise UserError("Employee count must be at least 1.")
+    return number
+
+
+def _get_company(data):
+    company = store.load_companies().get(str(data.get("id")))
+    if not company:
+        raise UserError("Company not found. Add it again.")
+    return company
+
+
+def _suggest(company):
+    company["roles"] = rules.roles_for(company["employees"])
+    company["suggestions"] = []
+    company["search_note"] = ""
+    # A new suggestion list means earlier approvals and contacts are out of date.
+    company["contacts"] = []
+
+
+def add_company(data):
+    name = _text(data, "name", "Company name", required=True)
+    website = _url(_text(data, "website", "Website", required=True), "Website")
+    funded = bool(data.get("funded"))
+    funding_round = _text(data, "round", "Funding round") if funded else ""
+    source = _url(_text(data, "source", "Source link"), "Source link") if funded else ""
+    trigger = "No recent funding"
+    if funded:
+        trigger = f"Funding, {funding_round}" if funding_round else "Funding"
+    company = {"id": uuid.uuid4().hex, "name": name, "website": website,
+               "trigger": trigger, "source": source}
+    company.update(research.company_profile(name, website))
+    _suggest(company)
+    store.save_company(company)
+    return company
+
+
+def update_profile(data):
+    company = _get_company(data)
+    company["description"] = _text(data, "description", "Description")
+    linkedin = _url(_text(data, "linkedin", "LinkedIn page"), "LinkedIn page", "linkedin.com")
+    employees = _employees(data.get("employees"))
+    # A newly pasted LinkedIn page with no size typed in: look the size up.
+    if linkedin and linkedin != company["linkedin"] and employees is None:
+        try:
+            employees, company["size_note"] = research.company_size(linkedin, company["website"])
+        except research.ResearchError as error:
+            company["size_note"] = f"{error} Choose it yourself."
+    linkedin_changed = linkedin != company["linkedin"]
+    company["linkedin"] = linkedin
+    if employees != company["employees"] or linkedin_changed:
+        company["employees"] = employees
+        _suggest(company)
+    store.save_company(company)
+    return company
+
+
+def search_people(data):
+    """Search LinkedIn for the roles. Each call uses Apify credit."""
+    company = _get_company(data)
+    if not company["linkedin"]:
+        raise UserError("Add the LinkedIn page and save first.")
+    if not company["roles"]:
+        raise UserError("There are no target roles for this company size.")
+    try:
+        people = research.find_people(company["linkedin"], company["name"], company["roles"])
+    except research.ResearchError as error:
+        raise UserError(str(error))
+    company["suggestions"] = people
+    company["search_note"] = (f"Found {len(people)}. Open each profile before ticking."
+                              if people else "No one found with these titles. Add people yourself.")
+    company["contacts"] = []
+    store.save_company(company)
+    return company
+
+
+def get_contacts(data):
+    """Look up contacts for the approved POCs only."""
+    company = _get_company(data)
+    approved = data.get("pocs")
+    if not isinstance(approved, list) or not approved:
+        raise UserError("Select or add at least one POC.")
+    contacts = []
+    for item in approved:
+        if not isinstance(item, dict):
+            raise UserError("A POC entry is not valid.")
+        name = _text(item, "name", "POC name", required=True)
+        linkedin = _url(_text(item, "linkedin", "POC LinkedIn"), "POC LinkedIn", "linkedin.com")
+        if not linkedin:
+            raise UserError(f"Add a LinkedIn link for {name}.")
+        person = {"name": name, "linkedin": linkedin,
+                  "designation": _text(item, "designation", "Designation")}
+        # Reuse an earlier result so the same person is not paid for twice.
+        found = company.setdefault("found", {})
+        cache_key = f"{name}|{linkedin}"
+        if cache_key not in found:
+            try:
+                found[cache_key] = services.find_contact(person, company["website"])
+            except services.ContactError as error:
+                raise UserError(str(error))
+            store.save_company(company)
+        person.update(found[cache_key])
+        contacts.append(person)
+    company["contacts"] = contacts
+    store.save_company(company)
+    return company
+
+
+def save_to_sheet(data):
+    company = _get_company(data)
+    if not company["contacts"]:
+        raise UserError("Find contacts before saving.")
+    # The sheet has no status column, so doubtful emails are marked in the cell.
+    rows = [{**c, "email": c["email"] + " (unconfirmed)"
+             if c["status"].startswith("Unconfirmed") else c["email"]}
+            for c in company["contacts"]]
+    location = store.write_rows(company["name"], company["trigger"], rows,
+                                rules.size_label(company["employees"]))
+    return {"saved": len(rows), "location": location,
+            "tab": sheets.TAB if sheets.configured() else ""}
+
+
+ACTIONS = {
+    "/api/company": add_company,
+    "/api/profile": update_profile,
+    "/api/people": search_people,
+    "/api/contacts": get_contacts,
+    "/api/save": save_to_sheet,
+}
+
+
+class Handler(BaseHTTPRequestHandler):
+    def _send(self, status, body, content_type="application/json"):
+        payload = body if isinstance(body, bytes) else json.dumps(body).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", content_type + "; charset=utf-8")
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def _local(self):
+        # Refuse requests that reach this machine under another site's name.
+        host = (self.headers.get("Host") or "").rsplit(":", 1)[0]
+        return host in ("localhost", "127.0.0.1")
+
+    def do_GET(self):
+        if not self._local():
+            return self._send(403, {"error": "Forbidden"})
+        if self.path == "/":
+            return self._send(200, PAGE.read_bytes(), "text/html")
+        if self.path == "/api/sheet":
+            try:
+                rows = store.read_sheet()
+            except sheets.SheetError as error:
+                return self._send(502, {"error": str(error)})
+            return self._send(200, {"columns": store.SHEET_COLUMNS, "rows": rows})
+        self._send(404, {"error": "Not found"})
+
+    def do_POST(self):
+        # Requiring JSON stops other websites from posting forms to this app.
+        if not self._local() or self.headers.get_content_type() != "application/json":
+            return self._send(403, {"error": "Forbidden"})
+        action = ACTIONS.get(self.path)
+        if not action:
+            return self._send(404, {"error": "Not found"})
+        try:
+            data = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+            if not isinstance(data, dict):
+                raise ValueError
+            self._send(200, action(data))
+        except (UserError, sheets.SheetError) as error:
+            self._send(400, {"error": str(error)})
+        except ValueError:
+            self._send(400, {"error": "The request could not be read."})
+
+
+def main():
+    server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+    print(f"Open http://localhost:{PORT}  (Ctrl+C to stop)")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == "__main__":
+    main()

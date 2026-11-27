@@ -1,0 +1,158 @@
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import research
+import rules
+import server
+import services
+import sheets
+import store
+
+
+class AppTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        original = store.DATA_DIR
+        store.DATA_DIR = Path(temp.name)
+        self.addCleanup(setattr, store, "DATA_DIR", original)
+        # No internet in tests, and never touch the real sheet.
+        offline = mock.patch.object(sheets, "configured", return_value=False)
+        offline.start()
+        self.addCleanup(offline.stop)
+        fake = mock.patch.object(research, "company_profile", return_value={
+            "description": "d", "linkedin": "https://www.linkedin.com/company/acme/",
+            "employees": 30, "warning": ""})
+        fake.start()
+        self.addCleanup(fake.stop)
+        found = [{"name": "Found Person", "designation": "Founder",
+                  "linkedin": "https://www.linkedin.com/in/found", "note": ""}]
+        people = mock.patch.object(research, "find_people", return_value=found)
+        people.start()
+        self.addCleanup(people.stop)
+        contact = mock.patch.object(services, "find_contact", return_value={
+            "email": "a@example.com", "phone": "Not available", "status": "Unconfirmed (score 50)"})
+        self.lookup = contact.start()
+        self.addCleanup(contact.stop)
+
+    def add(self, **extra):
+        company = server.add_company({"name": "Acme", "website": "acme.com", **extra})
+        return server.search_people({"id": company["id"]})
+
+    def test_rule_boundaries(self):
+        self.assertEqual(rules.roles_for(10), ["Founder", "Co-founder"])
+        self.assertIn("CEO", rules.roles_for(11))
+        self.assertIn("CFO", rules.roles_for(51))
+        self.assertIn("Finance Controller", rules.roles_for(999))
+        self.assertEqual(rules.roles_for(1000), [])
+        self.assertEqual(rules.roles_for(None), [])
+
+    def test_full_flow_writes_approved_people_only(self):
+        company = self.add(funded=True, round="Series A", source="news.example.com/a")
+        chosen = company["suggestions"][0]
+        own = {"name": "Own Person", "designation": "CFO",
+               "linkedin": "linkedin.com/in/own-person"}
+        server.get_contacts({"id": company["id"], "pocs": [chosen, own]})
+        server.save_to_sheet({"id": company["id"]})
+        server.save_to_sheet({"id": company["id"]})  # saving twice must not duplicate
+        rows = store.read_sheet()
+        self.assertEqual([r[2] for r in rows], [chosen["name"], "Own Person"])
+        self.assertEqual(rows[0][1], "Funding, Series A")
+        self.assertEqual(rows[0][6], "11–50 employees")
+
+    def test_size_change_clears_old_contacts(self):
+        company = self.add()
+        server.get_contacts({"id": company["id"], "pocs": company["suggestions"][:1]})
+        updated = server.update_profile(
+            {"id": company["id"], "linkedin": company["linkedin"], "employees": "2000"})
+        self.assertEqual(updated["suggestions"], [])
+        with self.assertRaises(server.UserError):
+            server.save_to_sheet({"id": company["id"]})
+
+    def test_bad_input_is_refused(self):
+        company = self.add()
+        for pocs in ([], [{"name": "No Link"}],
+                     [{"name": "X", "linkedin": "https://evillinkedin.com/in/x"}]):
+            with self.assertRaises(server.UserError):
+                server.get_contacts({"id": company["id"], "pocs": pocs})
+        with self.assertRaises(server.UserError):
+            server.add_company({"name": "Acme", "website": "not a site"})
+
+    def test_formulas_are_neutralised(self):
+        store.write_rows("=1+1", "Funding", [
+            {"name": "@x", "email": "a@example.com", "phone": "+91", "designation": "CFO"}])
+        row = store.read_sheet()[0]
+        self.assertEqual((row[0], row[2], row[4]), ("'=1+1", "'@x", "'+91"))
+
+    def test_linkedin_link_and_private_addresses(self):
+        links = ["https://linkedin.com.evil.com/company/x",
+                 "https://in.linkedin.com/company/acme/about?x=1"]
+        self.assertEqual(research.linkedin_company_link(links),
+                         "https://www.linkedin.com/company/acme/")
+        for url in ("http://127.0.0.1/", "http://192.168.1.1/", "file:///etc/passwd"):
+            with self.assertRaises(research.ResearchError):
+                research.read_website(url)
+
+    def test_company_size_reading(self):
+        item = {"employeeCountRange": {"start": 501, "end": 1000},
+                "employeeCount": 2848, "website": "http://www.acme.com"}
+        employees, note = research.read_size(item, "https://acme.com")
+        self.assertEqual(employees, 501)
+        self.assertTrue(rules.roles_for(employees))
+        self.assertIn("2,848", note)
+        self.assertNotIn("Check the LinkedIn page", note)
+        self.assertIn("Check the LinkedIn page",
+                      research.read_size(item, "https://other.com")[1])
+        self.assertIsNone(research.read_size({}, "https://acme.com")[0])
+
+    def test_people_reading(self):
+        def person(first, title, employer):
+            return {"firstName": first, "lastName": "X",
+                    "linkedinUrl": f"https://www.linkedin.com/in/{first}",
+                    "currentPositions": [{"title": title, "companyName": employer,
+                                          "current": True}]}
+        people = research.read_people(
+            [person("a", "Designer", "Acme"), person("b", "Cofounder & CTO", "Acme Inc"),
+             person("c", "CEO", "Elsewhere")], "Acme", ["Co-founder", "CEO"])
+        self.assertEqual(people[0]["name"], "b X")
+        self.assertEqual(people[0]["note"], "")
+        self.assertTrue(all(p["note"] for p in people[1:]))
+
+    def test_contacts_are_looked_up_once_and_marked(self):
+        company = self.add()
+        for _ in range(2):
+            server.get_contacts({"id": company["id"], "pocs": company["suggestions"]})
+        self.assertEqual(self.lookup.call_count, 1)
+        server.save_to_sheet({"id": company["id"]})
+        self.assertEqual(store.read_sheet()[0][3], "a@example.com (unconfirmed)")
+
+    def test_hunter_reading(self):
+        self.assertEqual(services.read_contact({})["email"], "Not found")
+        good = {"email": "a@b.co", "score": 99, "verification": {"status": "valid"}}
+        self.assertTrue(services.read_contact(good)["status"].startswith("Verified"))
+        self.assertTrue(services.read_contact({**good, "accept_all": True})
+                        ["status"].startswith("Unconfirmed"))
+
+    def test_sheet_save_appends_then_removes_old_rows(self):
+        calls = []
+
+        def fake_call(session, method, path, **kwargs):
+            calls.append((method, path, kwargs.get("json")))
+            return {}
+
+        existing = [["Company name"], ["Acme"], ["Other"]]
+        with mock.patch.object(sheets, "_session"), \
+                mock.patch.object(sheets, "_tab_id", return_value=7), \
+                mock.patch.object(sheets, "_values", return_value=existing), \
+                mock.patch.object(sheets, "_call", fake_call):
+            link = sheets.write_rows(["Company name"], "Acme", [["Acme"]])
+        self.assertTrue(link.endswith("#gid=7"))
+        self.assertTrue(calls[0][1].endswith(":append"))
+        removed = calls[1][2]["requests"][0]["deleteDimension"]["range"]
+        self.assertEqual((removed["startIndex"], removed["endIndex"]), (1, 2))
+
+
+if __name__ == "__main__":
+    unittest.main()

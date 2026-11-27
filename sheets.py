@@ -1,0 +1,101 @@
+"""Google Sheets. Needs: pip install -r requirements.txt"""
+
+from pathlib import Path
+from urllib.parse import quote
+
+import research
+
+TAB = "Contacts"
+API = "https://sheets.googleapis.com/v4/spreadsheets/"
+
+
+class SheetError(Exception):
+    """The message is safe to show on screen."""
+
+
+def configured():
+    return bool(research.setting("GOOGLE_SHEET_ID")
+                and research.setting("GOOGLE_SERVICE_ACCOUNT_FILE"))
+
+
+def url():
+    return f"https://docs.google.com/spreadsheets/d/{research.setting('GOOGLE_SHEET_ID')}/edit"
+
+
+def _session():
+    try:
+        from google.auth.transport.requests import AuthorizedSession
+        from google.oauth2 import service_account
+    except ImportError:
+        raise SheetError("Google libraries are missing. Run: pip install -r requirements.txt")
+    key_file = Path(__file__).parent / research.setting("GOOGLE_SERVICE_ACCOUNT_FILE")
+    try:
+        credentials = service_account.Credentials.from_service_account_file(
+            str(key_file), scopes=["https://www.googleapis.com/auth/spreadsheets"])
+    except (OSError, ValueError):
+        raise SheetError("The service account file could not be read.")
+    return AuthorizedSession(credentials)
+
+
+def _call(session, method, path, **kwargs):
+    try:
+        response = session.request(
+            method, API + research.setting("GOOGLE_SHEET_ID") + path, timeout=30, **kwargs)
+    except Exception:  # network and sign-in failures come in many types
+        raise SheetError("Google Sheets could not be reached.")
+    if response.status_code == 403:
+        raise SheetError("No access. Share the sheet with the service account as Editor, "
+                         "and check that the Google Sheets API is enabled.")
+    if not response.ok:
+        raise SheetError(f"Google Sheets returned error {response.status_code}.")
+    return response.json()
+
+
+def _tab_id(session):
+    info = _call(session, "GET", "", params={"fields": "sheets.properties(title,sheetId)"})
+    for sheet in info["sheets"]:
+        if sheet["properties"]["title"] == TAB:
+            return sheet["properties"]["sheetId"]
+    return None
+
+
+def _values(session):
+    return _call(session, "GET", f"/values/{quote(TAB + '!A:G')}").get("values", [])
+
+
+def read_rows(columns):
+    session = _session()
+    if _tab_id(session) is None:
+        return []
+    width = len(columns)
+    return [(row + [""] * width)[:width] for row in _values(session)[1:]]
+
+
+def write_rows(columns, company_name, rows):
+    """Add the rows, replacing any this company already had. Returns a link to the tab."""
+    session = _session()
+    tab_id = _tab_id(session)
+    if tab_id is None:
+        reply = _call(session, "POST", ":batchUpdate",
+                      json={"requests": [{"addSheet": {"properties": {"title": TAB}}}]})
+        tab_id = reply["replies"][0]["addSheet"]["properties"]["sheetId"]
+
+    existing = _values(session)
+    if not existing:
+        rows = [columns] + rows
+    elif len(existing[0]) < len(columns):
+        # A column was added since the tab was created: extend its header.
+        _call(session, "PUT", f"/values/{quote(TAB + '!A1:G1')}",
+              params={"valueInputOption": "RAW"}, json={"values": [columns]})
+    old = [i for i, row in enumerate(existing) if i and row and row[0] == company_name]
+
+    # Add first, then delete, so a failure part-way never loses data.
+    # RAW keeps text as text: no formulas run and phone numbers stay intact.
+    _call(session, "POST", f"/values/{quote(TAB + '!A:G')}:append",
+          params={"valueInputOption": "RAW"}, json={"values": rows})
+    if old:
+        _call(session, "POST", ":batchUpdate", json={"requests": [
+            {"deleteDimension": {"range": {
+                "sheetId": tab_id, "dimension": "ROWS", "startIndex": i, "endIndex": i + 1}}}
+            for i in reversed(old)]})
+    return f"{url()}#gid={tab_id}"
