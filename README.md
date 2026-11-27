@@ -1,35 +1,160 @@
-# Lead Desk (version 1)
+# Lead Desk
 
-## Run
+A small web app that automates B2B prospect research. Give it a company name and
+website, and it describes the company, finds the right points of contact, looks up
+their emails and saves the reviewed list to Google Sheets.
 
-    pip install -r requirements.txt
-    python3 server.py
+## The problem
 
-Open http://localhost:8000. Stop with Ctrl+C. Tests: `python3 -m unittest -v`.
+Researching one prospect by hand means reading its website, checking its LinkedIn
+page, deciding whom to contact based on company size, searching for those people,
+finding their emails in another tool and copying everything into a spreadsheet.
+Lead Desk puts those steps on one screen, with a person approving the contacts.
 
-## Current state: partly connected
+## How it works
 
-The description, LinkedIn link and company size are real (`research.py`: company
-website, Gemini, and the `harvestapi/linkedin-company` Apify actor, about $0.004
-per company). The POC rules use the bottom of LinkedIn's size range.
-People are real too (`harvestapi/linkedin-company-employees`, about $0.05 per
-search, only when the button is clicked). Emails come from Hunter.io (`services.py`, demo only); phone
-numbers are usually "Not available". "Save" writes to
-the `Contacts` tab of the Google Sheet (`sheets.py`), or to `data/test_sheet.csv` if
-no sheet is set up. Saving a company again replaces its rows, including any
-hand edits to them. Columns are set in `SHEET_COLUMNS` in `store.py`; add new ones
-at the end, and widen the `A:G` ranges in `sheets.py`.
+```mermaid
+flowchart TD
+    A[Company name, website, funding trigger] --> B[Read website]
+    B --> C[Gemini: short description]
+    B --> D[Apify: LinkedIn company size]
+    D --> E[Rules: target roles for that size]
+    E --> F[Apify: people with those roles]
+    F --> G{Human review: approve, reject or add}
+    G --> H[Hunter.io: email lookup]
+    H --> I[(Google Sheets)]
+```
 
-| To connect | Change |
+## Features
+
+- **Company profile:** a plain-language description, the LinkedIn page and the
+  company size. Anything that cannot be found is left for you to fill in.
+- **Size-based targeting:** different roles for different company sizes.
+- **Human in the loop:** emails are looked up only for people you tick.
+- **Manual additions:** add anyone the search missed.
+- **Honest results:** doubtful emails are marked unconfirmed, and people whose
+  title or employer looks wrong are flagged.
+- **Cost control:** spending caps on scraper runs, people search only on click,
+  and email results reused for the same company entry.
+- **Clean output:** saving a company again replaces its rows.
+
+### Targeting rules
+
+| Company size | Target roles |
 |---|---|
-| DeBounce, EazyReach (replacing Hunter) | `find_contact` in `services.py` |
+| 1–10 | Founder, Co-founder |
+| 11–50 | Founder, Co-founder, CEO, Finance Manager |
+| 51–200 | CFO, Finance Head, Finance Manager, Founder |
+| 201–999 | CFO, Finance Director, Finance Controller, Finance Manager |
+| 1,000+ | No automatic suggestions |
 
-The page's status banner and "test sheet" labels need updating when real
-services are connected.
+LinkedIn reports size as a range; the rules use the bottom of that range. Edit
+them in `rules.py`.
 
-POC rules are in `rules.py`.
+## Tech stack
 
-## Keys
+| Part | Used |
+|---|---|
+| Backend | Python standard library HTTP server |
+| Frontend | HTML, CSS and JavaScript, no framework |
+| Descriptions | Google Gemini API, with fallback models |
+| LinkedIn data | Apify actors `harvestapi/linkedin-company` and `harvestapi/linkedin-company-employees` |
+| Emails | Hunter.io Email Finder |
+| Output | Google Sheets API with a service account |
 
-Keys go in `.env` (ignored by git). Read so far: `GEMINI_API_KEY`, `APIFY_TOKEN`, `HUNTER_API_KEY`, `GOOGLE_SHEET_ID`,
-`GOOGLE_SERVICE_ACCOUNT_FILE`.
+## Setup
+
+Needs Python 3.10 or newer.
+
+```bash
+git clone https://github.com/atharrva01/lead_automation.git
+cd lead_automation
+pip install -r requirements.txt
+```
+
+Create a file named `.env` in the project folder:
+
+```
+GEMINI_API_KEY=
+APIFY_TOKEN=
+HUNTER_API_KEY=
+GOOGLE_SHEET_ID=
+GOOGLE_SERVICE_ACCOUNT_FILE=service-account.json
+```
+
+For Google Sheets:
+
+1. In Google Cloud, enable the Google Sheets API and create a service account.
+2. Download its JSON key into the project folder as `service-account.json`.
+3. Share your sheet with the service account's email address as **Editor**.
+4. Put the sheet ID (the part of its URL after `/d/`) in `GOOGLE_SHEET_ID`.
+
+Without the two Google settings, rows are saved to `data/test_sheet.csv`.
+
+Then run:
+
+```bash
+python3 server.py
+```
+
+and open <http://localhost:8000>.
+
+## Output
+
+One row per contact, in a tab named `Contacts`:
+
+| Company name | Recent trigger | POC name | Email | Contact number | Designation | Company size |
+|---|---|---|---|---|---|---|
+
+## Project layout
+
+| File | Purpose |
+|---|---|
+| `server.py` | Web server, input checks and the workflow |
+| `research.py` | Website reading, Gemini and Apify calls |
+| `rules.py` | Targeting rules and size ranges |
+| `services.py` | Email lookup |
+| `sheets.py` | Google Sheets reading and writing |
+| `store.py` | Local storage and CSV fallback |
+| `static/index.html` | The user interface |
+| `test_app.py` | Automated tests |
+
+To add a sheet column, add it at the end of `SHEET_COLUMNS` in `store.py`, include
+its value in `write_rows` there, and widen the `A:G` ranges in `sheets.py`.
+
+## Tests
+
+```bash
+python3 -m unittest -v
+```
+
+The tests use stand-ins for outside services, so they need no keys and spend no
+credits.
+
+## Security
+
+- The server listens only on your own machine and has no login.
+- API keys stay on the server and are excluded from git.
+- Website fetching refuses private network addresses.
+- Typed and scraped text is never treated as HTML or as a spreadsheet formula.
+
+## Limitations
+
+- Runs locally; it is not deployed. Hosting it would need a login and managed
+  secrets.
+- Phone numbers are usually unavailable.
+- LinkedIn results can be incomplete or out of date, so review them.
+- Only the website's home page is read.
+- Saving a company again overwrites hand edits to its rows.
+- Earlier companies cannot be reopened in the interface.
+
+## Responsible use
+
+LinkedIn's terms restrict scraping, and contact details are personal data. Check
+the terms and the privacy and outreach laws that apply to you before using this.
+
+## Planned
+
+- Read newly funded companies from an existing sheet automatically.
+- Use DeBounce and EazyReach for email validation and phone numbers.
+- Deploy with a login for team access.
