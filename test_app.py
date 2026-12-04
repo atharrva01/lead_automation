@@ -1,14 +1,19 @@
+import json
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
+import clients
 import research
 import rules
 import server
 import services
 import sheets
 import store
+
+
+REAL_SIMILAR = clients.similar_clients
 
 
 class AppTest(unittest.TestCase):
@@ -29,6 +34,9 @@ class AppTest(unittest.TestCase):
         self.addCleanup(fake.stop)
         found = [{"name": "Found Person", "designation": "Founder",
                   "linkedin": "https://www.linkedin.com/in/found", "note": ""}]
+        match = mock.patch.object(clients, "similar_clients", return_value=["Alpha", "Beta"])
+        match.start()
+        self.addCleanup(match.stop)
         people = mock.patch.object(research, "find_people", return_value=found)
         people.start()
         self.addCleanup(people.stop)
@@ -128,12 +136,50 @@ class AppTest(unittest.TestCase):
         server.save_to_sheet({"id": company["id"]})
         self.assertEqual(store.read_sheet()[0][3], "a@example.com (unconfirmed)")
 
-    def test_hunter_reading(self):
-        self.assertEqual(services.read_contact({})["email"], "Not found")
-        good = {"email": "a@b.co", "score": 99, "verification": {"status": "valid"}}
-        self.assertTrue(services.read_contact(good)["status"].startswith("Verified"))
-        self.assertTrue(services.read_contact({**good, "accept_all": True})
-                        ["status"].startswith("Unconfirmed"))
+    def test_similar_clients_only_come_from_the_list(self):
+        pool = {"Retail": ["Alpha", "Beta", "Acme"], "Tech": ["Gamma", "Delta", "Eps"]}
+        answer = json.dumps({"sector": "Retail", "clients": [
+            "alpha", "Invented Co", "Gamma", "Alpha", "Acme", "Delta", "Eps"]})
+        with mock.patch.object(clients, "_pool", return_value=pool), \
+                mock.patch.object(research, "generate", return_value=answer):
+            result = REAL_SIMILAR({"name": "Zed", "website": "z.com"})
+        self.assertEqual(result, ["Alpha", "Gamma", "Acme", "Delta"])  # known names, max 4
+
+    def test_client_pool_leaves_out_the_prospect(self):
+        data = {"sectors": {"Retail": ["Bliss Club", "Beta"]}, "aliases": {"Bliss Club": ["Blissclub"]}}
+        with mock.patch.object(clients.Path, "read_text", return_value=json.dumps(data)):
+            self.assertEqual(clients._pool("BlissClub"), {"Retail": ["Beta"]})
+
+    def test_eazyreach_reading(self):
+        empty = services.read_contact(None, {"phones": []})
+        self.assertEqual((empty["email"], empty["phone"], empty["status"]),
+                         ("Not found", "Not found", "Not found"))
+        found = services.read_contact(
+            {"emails": ["a@b.co", "x@b.co"]},
+            {"status": "success", "phones": [{"phone": "+911", "type": "work"},
+                                             {"phone": "+912", "type": "mobile"}]})
+        self.assertEqual(found, {"email": "a@b.co", "status": "Found", "phone": "+912, +911"})
+
+    def test_eazyreach_errors(self):
+        settings = {"EAZYREACH_CLIENT_ID": "id", "EAZYREACH_CLIENT_SECRET": "s"}
+        services._token.update(value="", expires=0)
+        calls = []
+
+        def fake_post(path, body, token=None):
+            calls.append(path)
+            if path.endswith("createAuthToken/"):
+                return {"authToken": "t"}
+            if path.endswith("linkedin-emails"):
+                raise services._HTTPError(404)
+            raise services._HTTPError(402)
+
+        with mock.patch.object(research, "setting", settings.get), \
+                mock.patch.object(services, "_post", fake_post):
+            link = "https://www.linkedin.com/in/x"
+            self.assertIsNone(services._lookup("/b2b/linkedin-emails", link))  # 404: no profile
+            with self.assertRaisesRegex(services.ContactError, "balance"):
+                services._lookup("/b2b/linkedin-phones", link)
+        self.assertEqual(calls.count("/b2b/createAuthToken/"), 1)  # token reused
 
     def test_sheet_save_appends_then_removes_old_rows(self):
         calls = []
@@ -152,6 +198,21 @@ class AppTest(unittest.TestCase):
         self.assertTrue(calls[0][1].endswith(":append"))
         removed = calls[1][2]["requests"][0]["deleteDimension"]["range"]
         self.assertEqual((removed["startIndex"], removed["endIndex"]), (1, 2))
+
+    def test_manual_people_parsing(self):
+        text = ("Asha Rao, Co-founder, https://www.linkedin.com/in/asha-rao\n"
+                "\n"
+                "linkedin.com/in/vik-s | Vik Shah | CEO & Founder\n"
+                "Ria Jain \u2013 Finance Manager \u2013 in.linkedin.com/in/ria-jain.")
+        people = server.parse_people({"text": text})["people"]
+        self.assertEqual([p["name"] for p in people], ["Asha Rao", "Vik Shah", "Ria Jain"])
+        self.assertEqual(people[0]["designation"], "Co-founder")
+        self.assertEqual(people[1]["designation"], "CEO & Founder")
+        self.assertEqual(people[2]["linkedin"], "https://in.linkedin.com/in/ria-jain")
+        for bad in ("", "Asha Rao, CEO", "https://www.linkedin.com/in/x",
+                    "Asha, https://evil.com/in/asha"):
+            with self.assertRaises(server.UserError):
+                server.parse_people({"text": bad})
 
 
 if __name__ == "__main__":

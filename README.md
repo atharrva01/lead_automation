@@ -21,7 +21,7 @@ flowchart TD
     D --> E[Rules: target roles for that size]
     E --> F[Apify: people with those roles]
     F --> G{Human review: approve, reject or add}
-    G --> H[Hunter.io: email lookup]
+    G --> H[EazyReach: email and phone lookup]
     H --> I[(Google Sheets)]
 ```
 
@@ -59,7 +59,7 @@ them in `rules.py`.
 | Frontend | HTML, CSS and JavaScript, no framework |
 | Descriptions | Google Gemini API, with fallback models |
 | LinkedIn data | Apify actors `harvestapi/linkedin-company` and `harvestapi/linkedin-company-employees` |
-| Emails | Hunter.io Email Finder |
+| Emails and phones | EazyReach API |
 | Output | Google Sheets API with a service account |
 
 ## Setup
@@ -77,7 +77,8 @@ Create a file named `.env` in the project folder:
 ```
 GEMINI_API_KEY=
 APIFY_TOKEN=
-HUNTER_API_KEY=
+EAZYREACH_CLIENT_ID=
+EAZYREACH_CLIENT_SECRET=
 GOOGLE_SHEET_ID=
 GOOGLE_SERVICE_ACCOUNT_FILE=service-account.json
 ```
@@ -103,8 +104,11 @@ and open <http://localhost:8000>.
 
 One row per contact, in a tab named `Contacts`:
 
-| Company name | Recent trigger | POC name | Email | Contact number | Designation | Company size |
-|---|---|---|---|---|---|---|
+| Company name | Recent trigger | POC name | Email | Contact number | Designation | Company size | Similar clients |
+|---|---|---|---|---|---|---|---|
+
+"Similar clients" lists up to four existing clients that Gemini picks as most like the
+company, chosen only from `private/clients.json` (kept out of git).
 
 ## Project layout
 
@@ -113,7 +117,8 @@ One row per contact, in a tab named `Contacts`:
 | `server.py` | Web server, input checks and the workflow |
 | `research.py` | Website reading, Gemini and Apify calls |
 | `rules.py` | Targeting rules and size ranges |
-| `services.py` | Email lookup |
+| `services.py` | EazyReach email and phone lookup |
+| `clients.py` | Similar existing clients |
 | `sheets.py` | Google Sheets reading and writing |
 | `store.py` | Local storage and CSV fallback |
 | `static/index.html` | The user interface |

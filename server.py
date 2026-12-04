@@ -1,11 +1,13 @@
 """Run with: python3 server.py   then open http://localhost:8000"""
 
 import json
+import re
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
 
+import clients
 import research
 import rules
 import services
@@ -60,6 +62,16 @@ def _get_company(data):
     return company
 
 
+def _match_clients(company):
+    """Similar existing clients. A failure here never blocks the rest of the research."""
+    try:
+        company["similar_clients"] = clients.similar_clients(company)
+        company["clients_note"] = "" if company["similar_clients"] else "No close match in your client list."
+    except research.ResearchError as error:
+        company["similar_clients"] = []
+        company["clients_note"] = f"Could not match clients: {error}"
+
+
 def _suggest(company):
     company["roles"] = rules.roles_for(company["employees"])
     company["suggestions"] = []
@@ -80,6 +92,7 @@ def add_company(data):
     company = {"id": uuid.uuid4().hex, "name": name, "website": website,
                "trigger": trigger, "source": source}
     company.update(research.company_profile(name, website))
+    _match_clients(company)
     _suggest(company)
     store.save_company(company)
     return company
@@ -87,7 +100,10 @@ def add_company(data):
 
 def update_profile(data):
     company = _get_company(data)
-    company["description"] = _text(data, "description", "Description")
+    description = _text(data, "description", "Description")
+    if description != company["description"] or "similar_clients" not in company:
+        company["description"] = description
+        _match_clients(company)
     linkedin = _url(_text(data, "linkedin", "LinkedIn page"), "LinkedIn page", "linkedin.com")
     employees = _employees(data.get("employees"))
     # A newly pasted LinkedIn page with no size typed in: look the size up.
@@ -124,6 +140,31 @@ def search_people(data):
     return company
 
 
+LINKEDIN_PROFILE = re.compile(r"(?:https?://)?(?:[\w-]+\.)?linkedin\.com/in/[^\s,|;<>()]+", re.I)
+PART_BREAK = re.compile(r"\s*[,|;\t]\s*|\s+[-\u2013\u2014]\s+")
+
+
+def parse_people(data):
+    """Turn pasted lines into people. Each line needs a name and a LinkedIn profile link."""
+    lines = [line.strip() for line in str(data.get("text") or "").splitlines() if line.strip()]
+    if not lines:
+        raise UserError("Paste at least one person.")
+    if len(lines) > 30:
+        raise UserError("Add up to 30 people at a time.")
+    people = []
+    for number, line in enumerate(lines, 1):
+        match = LINKEDIN_PROFILE.search(line)
+        if not match:
+            raise UserError(f"Line {number} has no LinkedIn profile link.")
+        link = _url(match.group(0).rstrip(".,"), "LinkedIn link", "linkedin.com")
+        rest = [p.strip() for p in PART_BREAK.split(line.replace(match.group(0), " ")) if p.strip()]
+        if not rest:
+            raise UserError(f"Line {number} has no name.")
+        people.append({"name": rest[0][:100], "designation": ", ".join(rest[1:])[:150],
+                       "linkedin": link, "note": "Added manually"})
+    return {"people": people}
+
+
 def get_contacts(data):
     """Look up contacts for the approved POCs only."""
     company = _get_company(data)
@@ -142,7 +183,7 @@ def get_contacts(data):
                   "designation": _text(item, "designation", "Designation")}
         # Reuse an earlier result so the same person is not paid for twice.
         found = company.setdefault("found", {})
-        cache_key = f"{name}|{linkedin}"
+        cache_key = f"eazyreach|{linkedin}"
         if cache_key not in found:
             try:
                 found[cache_key] = services.find_contact(person, company["website"])
@@ -165,7 +206,8 @@ def save_to_sheet(data):
              if c["status"].startswith("Unconfirmed") else c["email"]}
             for c in company["contacts"]]
     location = store.write_rows(company["name"], company["trigger"], rows,
-                                rules.size_label(company["employees"]))
+                                rules.size_label(company["employees"]),
+                                ", ".join(company.get("similar_clients") or []))
     return {"saved": len(rows), "location": location,
             "tab": sheets.TAB if sheets.configured() else ""}
 
@@ -174,6 +216,7 @@ ACTIONS = {
     "/api/company": add_company,
     "/api/profile": update_profile,
     "/api/people": search_people,
+    "/api/people/parse": parse_people,
     "/api/contacts": get_contacts,
     "/api/save": save_to_sheet,
 }

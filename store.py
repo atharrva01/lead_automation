@@ -17,6 +17,7 @@ SHEET_COLUMNS = [
     "Contact number",
     "Designation",
     "Company size",
+    "Similar clients",
 ]
 
 
@@ -59,16 +60,16 @@ def read_sheet():
         return []
 
 
-def write_rows(company_name, trigger, contacts, size=""):
+def write_rows(company_name, trigger, contacts, size="", similar=""):
     """Add one row per POC, replacing the company's old rows. Returns where they went."""
     if sheets.configured():
         return sheets.write_rows(SHEET_COLUMNS, company_name, [
-            [company_name, trigger, c["name"], c["email"], c["phone"], c["designation"], size]
+            [company_name, trigger, c["name"], c["email"], c["phone"], c["designation"], size, similar]
             for c in contacts])
     name_cell = _safe_cell(company_name)
     rows = [row for row in read_sheet() if row[0] != name_cell]
     for c in contacts:
-        values = [company_name, trigger, c["name"], c["email"], c["phone"], c["designation"], size]
+        values = [company_name, trigger, c["name"], c["email"], c["phone"], c["designation"], size, similar]
         rows.append([_safe_cell(v) for v in values])
 
     DATA_DIR.mkdir(exist_ok=True)

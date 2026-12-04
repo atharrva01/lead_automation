@@ -59,8 +59,13 @@ def _tab_id(session):
     return None
 
 
-def _values(session):
-    return _call(session, "GET", f"/values/{quote(TAB + '!A:G')}").get("values", [])
+def _span(width, header=False):
+    last = chr(ord("A") + width - 1)
+    return quote(f"{TAB}!A1:{last}1" if header else f"{TAB}!A:{last}")
+
+
+def _values(session, width):
+    return _call(session, "GET", f"/values/{_span(width)}").get("values", [])
 
 
 def read_rows(columns):
@@ -68,7 +73,7 @@ def read_rows(columns):
     if _tab_id(session) is None:
         return []
     width = len(columns)
-    return [(row + [""] * width)[:width] for row in _values(session)[1:]]
+    return [(row + [""] * width)[:width] for row in _values(session, width)[1:]]
 
 
 def write_rows(columns, company_name, rows):
@@ -80,18 +85,18 @@ def write_rows(columns, company_name, rows):
                       json={"requests": [{"addSheet": {"properties": {"title": TAB}}}]})
         tab_id = reply["replies"][0]["addSheet"]["properties"]["sheetId"]
 
-    existing = _values(session)
+    existing = _values(session, len(columns))
     if not existing:
         rows = [columns] + rows
     elif len(existing[0]) < len(columns):
         # A column was added since the tab was created: extend its header.
-        _call(session, "PUT", f"/values/{quote(TAB + '!A1:G1')}",
+        _call(session, "PUT", f"/values/{_span(len(columns), header=True)}",
               params={"valueInputOption": "RAW"}, json={"values": [columns]})
     old = [i for i, row in enumerate(existing) if i and row and row[0] == company_name]
 
     # Add first, then delete, so a failure part-way never loses data.
     # RAW keeps text as text: no formulas run and phone numbers stay intact.
-    _call(session, "POST", f"/values/{quote(TAB + '!A:G')}:append",
+    _call(session, "POST", f"/values/{_span(len(columns))}:append",
           params={"valueInputOption": "RAW"}, json={"values": rows})
     if old:
         _call(session, "POST", ":batchUpdate", json={"requests": [

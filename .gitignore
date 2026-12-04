@@ -3,3 +3,4 @@ data/
 __pycache__/
 *service-account*.json
 abm-automation-*.json
+private/
