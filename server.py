@@ -1,12 +1,18 @@
-"""Run with: python3 server.py   then open http://localhost:8000"""
+"""Run with: python3 server.py   then open http://localhost:8000
+
+Locally it only answers on this computer. When APP_PASSWORD is set (as on Render) it
+listens on all addresses, on the PORT the host gives, and asks for the password."""
 
 import json
+import os
 import re
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlparse
+from http.cookies import SimpleCookie
+from urllib.parse import parse_qs, urlparse
 
+import auth
 import clients
 import research
 import rules
@@ -14,7 +20,7 @@ import services
 import sheets
 import store
 
-PORT = 8000
+PORT = int(os.environ.get("PORT", 8000))
 PAGE = Path(__file__).parent / "static" / "index.html"
 
 
@@ -223,37 +229,101 @@ ACTIONS = {
 
 
 class Handler(BaseHTTPRequestHandler):
-    def _send(self, status, body, content_type="application/json"):
+    def _send(self, status, body, content_type="application/json", headers=()):
         payload = body if isinstance(body, bytes) else json.dumps(body).encode()
         self.send_response(status)
         self.send_header("Content-Type", content_type + "; charset=utf-8")
         self.send_header("Content-Length", str(len(payload)))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Cache-Control", "no-store")
+        for name, value in headers:
+            self.send_header(name, value)
         self.end_headers()
         self.wfile.write(payload)
 
-    def _local(self):
+    def _redirect(self, where, headers=()):
+        self._send(303, b"", "text/plain", [("Location", where), *headers])
+
+    def _allowed_host(self):
+        if auth.enabled():
+            return True  # online: the password protects it instead
         # Refuse requests that reach this machine under another site's name.
         host = (self.headers.get("Host") or "").rsplit(":", 1)[0]
         return host in ("localhost", "127.0.0.1")
 
+    def _same_origin(self):
+        # Browsers send Origin on POSTs; refuse ones coming from other websites.
+        origin = self.headers.get("Origin")
+        return not origin or urlparse(origin).netloc == self.headers.get("Host")
+
+    def _signed_in(self):
+        if not auth.enabled():
+            return True
+        cookie = SimpleCookie(self.headers.get("Cookie") or "")
+        return COOKIE_NAME in cookie and auth.valid_session(cookie[COOKIE_NAME].value)
+
+    def _client_ip(self):
+        forwarded = self.headers.get("X-Forwarded-For")
+        return forwarded.split(",")[0].strip() if forwarded else self.client_address[0]
+
+    def _cookie(self, value, max_age):
+        secure = "; Secure" if self.headers.get("X-Forwarded-Proto") == "https" else ""
+        return ("Set-Cookie", f"{COOKIE_NAME}={value}; Max-Age={max_age}; Path=/; "
+                              f"HttpOnly; SameSite=Strict{secure}")
+
     def do_GET(self):
-        if not self._local():
+        path = urlparse(self.path).path
+        if path == "/healthz":
+            return self._send(200, {"ok": True})
+        if not self._allowed_host():
             return self._send(403, {"error": "Forbidden"})
-        if self.path == "/":
+        if path == "/login":
+            if not auth.enabled() or self._signed_in():
+                return self._redirect("/")
+            return self._send(200, auth.login_page(), "text/html")
+        if not self._signed_in():
+            if path.startswith("/api/"):
+                return self._send(401, {"error": "Please sign in again."})
+            return self._redirect("/login")
+        if path == "/":
             return self._send(200, PAGE.read_bytes(), "text/html")
-        if self.path == "/api/sheet":
+        if path == "/api/sheet":
             try:
                 rows = store.read_sheet()
             except sheets.SheetError as error:
                 return self._send(502, {"error": str(error)})
-            return self._send(200, {"columns": store.SHEET_COLUMNS, "rows": rows})
+            return self._send(200, {"columns": store.SHEET_COLUMNS, "rows": rows,
+                                    "login": auth.enabled()})
         self._send(404, {"error": "Not found"})
 
+    def _login(self):
+        if not auth.enabled():
+            return self._redirect("/")
+        length = min(int(self.headers.get("Content-Length", 0)), 4096)
+        form = parse_qs(self.rfile.read(length).decode("utf-8", "replace"))
+        field = lambda name: (form.get(name) or [""])[0]
+        if auth.check_login(self._client_ip(), field("email"), field("password")):
+            return self._redirect("/", [self._cookie(auth.new_session(), auth.WEEK)])
+        message = ("Too many wrong tries. Wait 15 minutes." if auth.locked(self._client_ip())
+                   else "Wrong email or password.")
+        self._send(401, auth.login_page(message), "text/html")
+
     def do_POST(self):
-        # Requiring JSON stops other websites from posting forms to this app.
-        if not self._local() or self.headers.get_content_type() != "application/json":
+        path = urlparse(self.path).path
+        if not self._allowed_host() or not self._same_origin():
             return self._send(403, {"error": "Forbidden"})
-        action = ACTIONS.get(self.path)
+        if path == "/login":
+            return self._login()
+        if path == "/logout":
+            return self._redirect("/login", [self._cookie("", 0)])
+        if not self._signed_in():
+            return self._send(401, {"error": "Please sign in again."})
+        # Requiring JSON stops other websites from posting forms to this app.
+        if self.headers.get_content_type() != "application/json":
+            return self._send(403, {"error": "Forbidden"})
+        action = ACTIONS.get(path)
         if not action:
             return self._send(404, {"error": "Not found"})
         try:
@@ -267,9 +337,19 @@ class Handler(BaseHTTPRequestHandler):
             self._send(400, {"error": "The request could not be read."})
 
 
+COOKIE_NAME = auth.COOKIE
+
+
 def main():
-    server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
-    print(f"Open http://localhost:{PORT}  (Ctrl+C to stop)")
+    online = auth.enabled()
+    if online and not auth.email():
+        raise SystemExit("Set APP_EMAIL as well as APP_PASSWORD.")
+    host = "0.0.0.0" if online else "127.0.0.1"
+    server = ThreadingHTTPServer((host, PORT), Handler)
+    if online:
+        print(f"Listening on port {PORT}, password login on.")
+    else:
+        print(f"Open http://localhost:{PORT}  (Ctrl+C to stop)")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

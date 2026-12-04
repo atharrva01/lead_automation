@@ -2,6 +2,7 @@
 
 import ipaddress
 import json
+import os
 import socket
 import urllib.error
 import urllib.request
@@ -19,6 +20,9 @@ class ResearchError(Exception):
 
 
 def setting(name):
+    """A value from the environment (as on Render), else from the .env file."""
+    if os.environ.get(name):
+        return os.environ[name].strip()
     try:
         lines = ENV_FILE.read_text(encoding="utf-8").splitlines()
     except FileNotFoundError:

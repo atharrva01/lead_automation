@@ -258,6 +258,7 @@
       <svg class="i"><use href="#i-search"/></svg>
       <input id="filter" placeholder="Search companies, people, emails…" aria-label="Search leads">
     </div>
+    <form method="post" action="/logout" id="logout" hidden><button class="ghost">Sign out</button></form>
   </div>
 </header>
 
@@ -447,6 +448,7 @@ async function api(path, body) {
     const response = await fetch(path, body && {
       method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)
     });
+    if (response.status === 401) { location.href = "/login"; return null; }
     const data = await response.json();
     if (!response.ok) throw new Error(data.error);
     return data;
@@ -549,6 +551,7 @@ async function loadSheet(highlight) {
   const data = await api("/api/sheet");
   if (!data) return;
   columns = data.columns;
+  $("logout").hidden = !data.login;
   // Keep each company's people together.
   const order = [];
   data.rows.forEach(r => { if (!order.includes(r[0])) order.push(r[0]); });

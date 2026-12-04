@@ -115,6 +115,7 @@ company, chosen only from `private/clients.json` (kept out of git).
 | File | Purpose |
 |---|---|
 | `server.py` | Web server, input checks and the workflow |
+| `auth.py` | Email and password login when deployed |
 | `research.py` | Website reading, Gemini and Apify calls |
 | `rules.py` | Targeting rules and size ranges |
 | `services.py` | EazyReach email and phone lookup |
@@ -123,9 +124,10 @@ company, chosen only from `private/clients.json` (kept out of git).
 | `store.py` | Local storage and CSV fallback |
 | `static/index.html` | The user interface |
 | `test_app.py` | Automated tests |
+| `render.yaml` | Render deployment settings |
 
 To add a sheet column, add it at the end of `SHEET_COLUMNS` in `store.py`, include
-its value in `write_rows` there, and widen the `A:G` ranges in `sheets.py`.
+its value in `write_rows` there. The sheet ranges follow the number of columns.
 
 ## Tests
 
@@ -136,18 +138,33 @@ python3 -m unittest -v
 The tests use stand-ins for outside services, so they need no keys and spend no
 credits.
 
+## Deploy to Render (free)
+
+1. On [Render](https://render.com), choose **New → Blueprint** and pick this
+   repository. It reads `render.yaml`.
+2. Fill in the values it asks for. `APP_EMAIL` and `APP_PASSWORD` are the only
+   account that can sign in; use a long password, since the site is on the internet.
+3. Under **Environment → Secret Files**, add `service-account.json` (the Google key
+   file) and `clients.json` (from `private/`).
+4. Deploy, open the `onrender.com` link and sign in.
+
+On the free plan the app sleeps after 15 minutes without visits; the next visit
+takes about a minute. Work in progress is lost when it sleeps or redeploys; rows
+already saved to the Google Sheet are safe.
+
 ## Security
 
-- The server listens only on your own machine and has no login.
+- Locally, the server listens only on your own machine and has no login.
+- Deployed (when `APP_PASSWORD` is set), every page needs the one email and
+  password. Wrong tries are slowed down and locked for 15 minutes after five
+  misses. Sessions last a week; changing the password signs everyone out.
 - API keys stay on the server and are excluded from git.
 - Website fetching refuses private network addresses.
 - Typed and scraped text is never treated as HTML or as a spreadsheet formula.
 
 ## Limitations
 
-- Runs locally; it is not deployed. Hosting it would need a login and managed
-  secrets.
-- Phone numbers are usually unavailable.
+- On Render's free plan, work in progress is not kept between restarts.
 - LinkedIn results can be incomplete or out of date, so review them.
 - Only the website's home page is read.
 - Saving a company again overwrites hand edits to its rows.

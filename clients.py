@@ -13,8 +13,12 @@ from pathlib import Path
 
 import research
 
-CLIENTS_FILE = Path(__file__).parent / "private" / "clients.json"
 MOST = 4
+
+
+def _clients_file():
+    # On Render this points to a secret file, e.g. /etc/secrets/clients.json.
+    return Path(__file__).parent / (research.setting("CLIENTS_FILE") or "private/clients.json")
 
 
 def _plain(text):
@@ -24,7 +28,7 @@ def _plain(text):
 def _pool(company_name):
     """Clients by sector, leaving out the prospect itself if it is already a client."""
     try:
-        data = json.loads(CLIENTS_FILE.read_text(encoding="utf-8"))
+        data = json.loads(_clients_file().read_text(encoding="utf-8"))
     except FileNotFoundError:
         raise research.ResearchError("private/clients.json is missing.")
     except ValueError:

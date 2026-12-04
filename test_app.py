@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import auth
 import clients
 import research
 import rules
@@ -213,6 +214,83 @@ class AppTest(unittest.TestCase):
                     "Asha, https://evil.com/in/asha"):
             with self.assertRaises(server.UserError):
                 server.parse_people({"text": bad})
+
+class LoginTest(unittest.TestCase):
+    """Runs the real server on a spare port with login switched on."""
+
+    def setUp(self):
+        import threading
+        from http.server import ThreadingHTTPServer
+        settings = {"APP_EMAIL": "Me@Example.com", "APP_PASSWORD": "right-pass"}
+        patch = mock.patch.object(research, "setting", lambda name: settings.get(name, ""))
+        patch.start()
+        self.addCleanup(patch.stop)
+        auth._fails.clear()
+        nosleep = mock.patch.object(auth.time, "sleep")
+        nosleep.start()
+        self.addCleanup(nosleep.stop)
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+        self.base = f"http://127.0.0.1:{self.server.server_address[1]}"
+
+    def request(self, path, data=None, cookie="", content_type="application/x-www-form-urlencoded"):
+        import http.client
+        conn = http.client.HTTPConnection(*self.server.server_address)
+        headers = {"Cookie": cookie, "Host": "lead-desk.onrender.com"}
+        if data is not None:
+            headers["Content-Type"] = content_type
+        conn.request("POST" if data is not None else "GET", path,
+                     body=data.encode() if data is not None else None, headers=headers)
+        response = conn.getresponse()
+        body = response.read()
+        conn.close()
+        return response, body
+
+    def login(self, email, password):
+        from urllib.parse import urlencode
+        return self.request("/login", urlencode({"email": email, "password": password}))
+
+    def test_pages_need_login(self):
+        response, _ = self.request("/")
+        self.assertEqual((response.status, response.getheader("Location")), (303, "/login"))
+        response, _ = self.request("/api/sheet")
+        self.assertEqual(response.status, 401)
+        response, _ = self.request("/api/company", "{}", content_type="application/json")
+        self.assertEqual(response.status, 401)
+        self.assertEqual(self.request("/healthz")[0].status, 200)
+
+    def test_only_the_right_account_gets_in(self):
+        for email, password in (("me@example.com", "wrong"), ("other@example.com", "right-pass"),
+                                ("", "")):
+            response, _ = self.login(email, password)
+            self.assertEqual(response.status, 401)
+            self.assertIsNone(response.getheader("Set-Cookie"))
+        response, _ = self.login(" ME@example.com ", "right-pass")
+        self.assertEqual(response.status, 303)
+        cookie = response.getheader("Set-Cookie")
+        self.assertIn("HttpOnly", cookie)
+        self.assertIn("SameSite=Strict", cookie)
+        session = cookie.split(";")[0]
+        self.assertEqual(self.request("/", cookie=session)[0].status, 200)
+        self.assertEqual(self.request("/", cookie=session[:-1] + "0")[0].status, 303)  # tampered
+
+    def test_lockout_after_wrong_guesses(self):
+        for _ in range(auth.MAX_FAILS):
+            self.login("me@example.com", "nope")
+        response, body = self.login("me@example.com", "right-pass")  # right, but locked
+        self.assertEqual(response.status, 401)
+        self.assertIn(b"Too many", body)
+
+    def test_other_websites_cannot_post(self):
+        import http.client
+        conn = http.client.HTTPConnection(*self.server.server_address)
+        conn.request("POST", "/login", body=b"email=me%40example.com&password=right-pass",
+                     headers={"Content-Type": "application/x-www-form-urlencoded",
+                              "Host": "lead-desk.onrender.com", "Origin": "https://evil.example"})
+        self.assertEqual(conn.getresponse().status, 403)
+        conn.close()
 
 
 if __name__ == "__main__":

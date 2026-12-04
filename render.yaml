@@ -1,0 +1,33 @@
+# Render Blueprint: Dashboard → New → Blueprint → pick this repo.
+# Values marked sync: false are typed into the Render dashboard, never stored here.
+services:
+  - type: web
+    name: lead-desk
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: python3 server.py
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.7"
+      - key: APP_EMAIL
+        sync: false
+      - key: APP_PASSWORD
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: APIFY_TOKEN
+        sync: false
+      - key: EAZYREACH_CLIENT_ID
+        sync: false
+      - key: EAZYREACH_CLIENT_SECRET
+        sync: false
+      - key: GOOGLE_SHEET_ID
+        sync: false
+      # Upload these two as Secret Files (Environment → Secret Files) with these names.
+      - key: GOOGLE_SERVICE_ACCOUNT_FILE
+        value: /etc/secrets/service-account.json
+      - key: CLIENTS_FILE
+        value: /etc/secrets/clients.json
