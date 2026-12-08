@@ -343,6 +343,24 @@ class LoginTest(unittest.TestCase):
         self.assertEqual(conn.getresponse().status, 403)
         conn.close()
 
+    def post_login(self, **headers):
+        import http.client
+        conn = http.client.HTTPConnection(*self.server.server_address)
+        conn.request("POST", "/login", body=b"email=me%40example.com&password=right-pass",
+                     headers={"Content-Type": "application/x-www-form-urlencoded",
+                              "Host": "lead-desk.onrender.com", **headers})
+        response = conn.getresponse()
+        conn.close()
+        return response
+
+    def test_browser_sign_in_with_hidden_origin(self):
+        # Browsers send "Origin: null" on form posts under strict referrer policies.
+        self.assertEqual(self.post_login(**{"Origin": "null", "Sec-Fetch-Site": "same-origin"}).status, 303)
+        self.assertEqual(self.post_login(**{"Origin": "null", "Sec-Fetch-Site": "cross-site"}).status, 403)
+        self.assertEqual(self.post_login(Origin="null").status, 403)
+        self.assertEqual(self.post_login(Origin="https://lead-desk.onrender.com").status, 303)
+        self.assertEqual(self.request("/login")[0].getheader("Referrer-Policy"), "same-origin")
+
 
 if __name__ == "__main__":
     unittest.main()

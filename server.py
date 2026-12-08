@@ -269,7 +269,9 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(payload)))
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
-        self.send_header("Referrer-Policy", "no-referrer")
+        # "same-origin" (not "no-referrer") so browsers send a real Origin on our own
+        # form posts; with no-referrer they send "Origin: null" and sign-in is refused.
+        self.send_header("Referrer-Policy", "same-origin")
         self.send_header("Cache-Control", "no-store")
         for name, value in headers:
             self.send_header(name, value)
@@ -289,6 +291,9 @@ class Handler(BaseHTTPRequestHandler):
     def _same_origin(self):
         # Browsers send Origin on POSTs; refuse ones coming from other websites.
         origin = self.headers.get("Origin")
+        if origin == "null":
+            # Some browsers hide the origin; trust their own same-site marker instead.
+            return self.headers.get("Sec-Fetch-Site") == "same-origin"
         return not origin or urlparse(origin).netloc == self.headers.get("Host")
 
     def _signed_in(self):
