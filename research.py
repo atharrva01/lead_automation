@@ -216,66 +216,74 @@ def company_size(linkedin, website):
         raise ResearchError("The company size could not be fetched.")
 
 
-# Short mode: $0.02 per run plus about $0.003 per person, at most 10 people.
+# Full mode reads work history, headline and about: $8 per 1,000 profiles plus $0.02 per
+# search. A search reads at most 25 people (about $0.22); the charge cap is per search.
+PROFILE_MODE = "Full ($8 per 1k)"
 PEOPLE_ACTOR = ("https://api.apify.com/v2/acts/harvestapi~linkedin-company-employees/"
-                "run-sync-get-dataset-items?maxTotalChargeUsd=0.10&timeout=120")
-MAX_PEOPLE = 10
+                "run-sync-get-dataset-items?maxTotalChargeUsd=0.25&timeout=120")
 
 
 def _plain(text):
     return "".join(ch for ch in str(text or "").lower() if ch.isalnum())
 
 
-def title_matches(title, roles):
-    # "Co-founder" and "Cofounder" are treated the same.
-    return any(_plain(role) in _plain(title) for role in roles)
+# LinkedIn search filters (from the scraper's input schema).
+SENIORITY_OWNER_AND_CXO = ["310", "320"]   # CXO, Owner / Partner
+FUNCTION_FINANCE = ["1", "10"]             # Accounting, Finance
+LEADER_ROLES = {"Founder", "Co-founder", "CEO", "CFO"}
+FINANCE_ROLES = {"CFO", "Finance Head", "Finance Director", "Finance Controller", "Finance Manager"}
+SMALL_COMPANY = 50
 
 
-def read_people(items, company_name, roles):
-    """Turn scraper results into people, those with a matching title first."""
-    people = []
-    ours = _plain(company_name)
-    for item in items:
-        name = f"{item.get('firstName') or ''} {item.get('lastName') or ''}".strip()
-        link = str(item.get("linkedinUrl") or "")
-        if not name or not link.startswith("https://www.linkedin.com/in/"):
-            continue
-        current = [p for p in item.get("currentPositions") or [] if p.get("current")]
-        here = [p for p in current if _plain(p.get("companyName")) and
-                (ours in _plain(p["companyName"]) or _plain(p["companyName"]) in ours)]
-        # Prefer the job at this company, and one with a title we want.
-        jobs = sorted(here or current,
-                      key=lambda p: not title_matches(p.get("title"), roles))
-        job = jobs[0] if jobs else {}
-        title = job.get("title") or ""
-        note = ""
-        if not here:
-            other = job.get("companyName") or "unknown"
-            note = f"Check: current employer shown as {other}"
-        elif not title_matches(title, roles):
-            note = "Check: title does not match the rules"
-        people.append({"name": name, "designation": title, "linkedin": link, "note": note})
-    return sorted(people, key=lambda p: bool(p["note"]))
+def people_searches(roles, employees):
+    """The LinkedIn searches to run. Searching by seniority and function, not by exact
+    title words, finds people whose designation is worded differently."""
+    if employees is None or employees <= SMALL_COMPANY:
+        # Small team: read everyone (up to 25) and judge each profile ourselves.
+        return [{"maxItems": 25}]
+    searches = []
+    if LEADER_ROLES & set(roles):
+        searches.append({"seniorityLevelIds": SENIORITY_OWNER_AND_CXO, "maxItems": 15})
+    if FINANCE_ROLES & set(roles):
+        searches.append({"functionIds": FUNCTION_FINANCE, "maxItems": 20})
+    return searches
 
 
-def find_people(linkedin, company_name, roles):
+def _run_search(linkedin, search, token):
+    body = {"profileScraperMode": PROFILE_MODE, "companies": [linkedin], **search}
+    request = urllib.request.Request(
+        PEOPLE_ACTOR, data=json.dumps(body).encode(),
+        headers={"Content-Type": "application/json", "Authorization": f"Bearer {token}"})
+    with urllib.request.urlopen(request, timeout=150) as response:
+        items = json.load(response)
+    if not isinstance(items, list):
+        raise ValueError("unexpected answer")
+    return items
+
+
+def find_people(linkedin, company_name, roles, employees=None):
+    """Search LinkedIn, then check every profile's current job, its description, headline
+    and about text against the target roles (rules, then Gemini). See poc.py."""
+    import poc
+    from concurrent.futures import ThreadPoolExecutor
+
     token = setting("APIFY_TOKEN")
     if not token:
         raise ResearchError("No Apify token in .env.")
-    request = urllib.request.Request(
-        PEOPLE_ACTOR,
-        data=json.dumps({"profileScraperMode": "Short ($4 per 1k)", "companies": [linkedin],
-                         "jobTitles": roles, "maxItems": MAX_PEOPLE}).encode(),
-        headers={"Content-Type": "application/json", "Authorization": f"Bearer {token}"},
-    )
-    try:
-        with urllib.request.urlopen(request, timeout=150) as response:
-            items = json.load(response)
-        return read_people(items, company_name, roles)
-    except urllib.error.HTTPError as error:
-        raise ResearchError(f"The people search failed (Apify error {error.code}).")
-    except (OSError, ValueError, TypeError, AttributeError):
-        raise ResearchError("The people search did not finish. Try again.")
+    searches = people_searches(roles, employees)
+    items, errors = [], []
+    with ThreadPoolExecutor(max_workers=len(searches)) as pool:
+        futures = [pool.submit(_run_search, linkedin, s, token) for s in searches]
+        for future in futures:
+            try:
+                items.extend(future.result())
+            except urllib.error.HTTPError as error:
+                errors.append(f"Apify error {error.code}")
+            except (OSError, ValueError, TypeError, AttributeError):
+                errors.append("did not finish")
+    if errors and not items:
+        raise ResearchError(f"The people search failed ({errors[0]}). Try again.")
+    return poc.classify(items, company_name, roles)
 
 
 def company_profile(name, website):

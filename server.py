@@ -136,12 +136,15 @@ def search_people(data):
     if not company["roles"]:
         raise UserError("There are no target roles for this company size.")
     try:
-        people = research.find_people(company["linkedin"], company["name"], company["roles"])
+        people = research.find_people(company["linkedin"], company["name"], company["roles"],
+                                      company["employees"])
     except research.ResearchError as error:
         raise UserError(str(error))
     company["suggestions"] = people
-    company["search_note"] = (f"Found {len(people)}. Open each profile before ticking."
-                              if people else "No one found with these titles. Add people yourself.")
+    matched = sum(1 for p in people if p.get("role"))
+    company["search_note"] = (
+        f"Checked {len(people)} profiles: {matched} hold a target role. Open each before ticking."
+        if people else "No one found at this company. Add people yourself.")
     company["contacts"] = []
     store.save_company(company)
     return company

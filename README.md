@@ -19,8 +19,9 @@ flowchart TD
     B --> C[Gemini: short description]
     B --> D[Apify: LinkedIn company size]
     D --> E[Rules: target roles for that size]
-    E --> F[Apify: people with those roles]
-    F --> G{Human review: approve, reject or add}
+    E --> F[Apify: leaders and finance staff, full profiles]
+    F --> F2[Rules + Gemini: who really holds a target role]
+    F2 --> G{Human review: approve, reject or add}
     G --> H[EazyReach: email and phone lookup]
     H --> I[(Google Sheets)]
 ```
@@ -32,8 +33,14 @@ flowchart TD
 - **Size-based targeting:** different roles for different company sizes.
 - **Human in the loop:** emails are looked up only for people you tick.
 - **Manual additions:** add anyone the search missed.
+- **Role check beyond the title:** LinkedIn is searched by seniority and function,
+  not exact title words, and each profile's current job, its description, headline
+  and about text are checked. Rules know other wordings ("Chief Executive Officer",
+  "Manager - Finance") and ignore misleading ones ("Founder's Office", "Ex-CFO",
+  "Assistant to the CEO"); Gemini then gives the final answer with a reason.
+  See `poc.py`.
 - **Honest results:** doubtful emails are marked unconfirmed, and people whose
-  title or employer looks wrong are flagged.
+  role or employer looks wrong are flagged.
 - **Cost control:** spending caps on scraper runs, people search only on click,
   and email results reused for the same company entry.
 - **Clean output:** saving a company again replaces its rows.
@@ -139,6 +146,7 @@ company, chosen only from `private/clients.json` (kept out of git).
 | `rules.py` | Targeting rules and size ranges |
 | `services.py` | EazyReach email and phone lookup |
 | `clients.py` | Similar existing clients |
+| `poc.py` | Deciding who holds a target role |
 | `sheets.py` | Google Sheets reading and writing |
 | `inbox.py` | The New companies queue tab |
 | `store.py` | Local storage and CSV fallback |

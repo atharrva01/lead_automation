@@ -191,6 +191,10 @@
   .person .role { color:var(--muted); font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .person .flag { font-size:11.5px; font-weight:600; color:var(--warn); background:var(--warn-soft); padding:1px 8px; border-radius:999px; }
   .person .flag.manual { color:var(--muted); background:#f1f3f8; }
+  .person .flag.match { color:var(--ok); background:var(--ok-soft); }
+  .person .why { font-size:12px; color:var(--muted); margin-top:2px; }
+  .person .why.warn { color:var(--warn); }
+  .person .why.info { color:var(--accent); }
   .person a { color:var(--faint); padding:6px; border-radius:7px; display:grid; }
   .person a:hover { color:#0a66c2; background:#eef5fc; }
   details.more { border:1px solid var(--line); border-radius:12px; margin-top:14px; }
@@ -356,7 +360,7 @@
         <button id="search"><svg class="i"><use href="#i-search"/></svg>Find people with Apify</button>
         <button class="ghost" id="manual"><svg class="i"><use href="#i-list"/></svg>Paste a list</button>
       </div>
-      <div class="hint" id="searchNote">Uses about $0.05 of Apify credit per click.</div>
+      <div class="hint" id="searchNote">Reads full LinkedIn profiles: about $0.25 of Apify credit per click ($0.45 for companies over 50 people).</div>
       <div id="manualBox" hidden style="margin-top:12px">
         <label for="manualText">One person per line: name, title, LinkedIn profile link</label>
         <textarea id="manualText" rows="4" placeholder="Asha Rao, Co-founder, https://www.linkedin.com/in/asha-rao"></textarea>
@@ -693,10 +697,11 @@ function showCompany(data) {
     || "Picked from your client list. Saved to the sheet. Updates when you change the description.";
   $("ruleNote").textContent = data.employees == null ? "Choose the company size in the profile to get role suggestions."
     : data.roles.length ? "" : "No automatic suggestions for this size. Add people yourself.";
-  $("searchNote").textContent = data.search_note || "Uses about $0.05 of Apify credit per click.";
+  $("searchNote").textContent = data.search_note || "Reads full LinkedIn profiles: about $0.25 of Apify credit per click ($0.45 for companies over 50 people).";
   $("search").hidden = !data.roles.length;
   $("pocs").replaceChildren();
-  data.suggestions.forEach(p => addPerson(p, false));
+  // People whose role is confirmed and who carry no warning start ticked.
+  data.suggestions.forEach(p => addPerson(p, Boolean(p.role && !p.note)));
   own.forEach(p => addPerson(p, true));
   contactsStale();
 }
@@ -720,8 +725,10 @@ function addPerson(person, isTicked) {
   box.onchange = contactsStale;
   const who = el("span", "who");
   const name = el("div", "name", person.name);
-  if (person.note) name.append(el("span", "flag" + (/manual/i.test(person.note) ? " manual" : ""), person.note));
+  if (person.role) name.append(el("span", "flag match", "✓ " + person.role));
   who.append(name, el("div", "role", person.designation || "No designation"));
+  const why = person.note || person.reason;
+  if (why) who.append(el("div", "why" + (/^check/i.test(why) ? " warn" : /manual/i.test(why) ? "" : " info"), why));
   label.append(box, avatar(person.name), who);
   if (/^(https?:\/\/)?([a-z]+\.)?linkedin\.com\//i.test(person.linkedin)) {
     const link = el("a");

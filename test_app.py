@@ -6,6 +6,7 @@ from unittest import mock
 
 import auth
 import clients
+import poc
 import inbox
 import research
 import rules
@@ -117,18 +118,66 @@ class AppTest(unittest.TestCase):
                       research.read_size(item, "https://other.com")[1])
         self.assertIsNone(research.read_size({}, "https://acme.com")[0])
 
-    def test_people_reading(self):
-        def person(first, title, employer):
-            return {"firstName": first, "lastName": "X",
-                    "linkedinUrl": f"https://www.linkedin.com/in/{first}",
-                    "currentPositions": [{"title": title, "companyName": employer,
-                                          "current": True}]}
-        people = research.read_people(
-            [person("a", "Designer", "Acme"), person("b", "Cofounder & CTO", "Acme Inc"),
-             person("c", "CEO", "Elsewhere")], "Acme", ["Co-founder", "CEO"])
-        self.assertEqual(people[0]["name"], "b X")
-        self.assertEqual(people[0]["note"], "")
-        self.assertTrue(all(p["note"] for p in people[1:]))
+    def test_role_rules(self):
+        roles = ["Founder", "Co-founder", "CEO", "Finance Manager"]
+        expected = {
+            "Co-Founder & CEO": "Co-founder", "Founder & CEO": "Founder",
+            "Chief Executive Officer": "CEO", "Managing Director": "CEO",
+            "Manager - Finance": "Finance Manager", "Senior Manager, Finance": "Finance Manager",
+            "Finance & Accounts Manager": "Finance Manager",
+            "Founder @Acme | Ex-McKinsey": "Founder",
+            "Founder's Office": "", "Founders Office - Strategy": "", "Founding Engineer": "",
+            "Ex-Founder, now Advisor": "", "Executive Assistant to the CEO": "",
+            "Key Accounts Manager": "", "Chief of Staff to the CEO": "",
+        }
+        for title, role in expected.items():
+            self.assertEqual(poc.role_in(title, roles), role, title)
+        self.assertEqual(poc.role_in("Chief Financial Officer", ["CFO", "Finance Head"]), "CFO")
+
+    def profile(self, first, position, employer="Acme", description="", headline="", end=None):
+        return {"firstName": first, "lastName": "X", "linkedinUrl": f"https://www.linkedin.com/in/{first}",
+                "headline": headline, "about": "",
+                "experience": [{"position": position, "companyName": employer,
+                                "description": description, "endDate": end}]}
+
+    def test_roles_found_beyond_the_title(self):
+        roles = ["Founder", "CEO"]
+        items = [
+            self.profile("a", "Building Acme", description="Founded Acme in 2019. Hiring."),
+            self.profile("b", "Product", headline="Co-founder at Acme | Ex-Google"),
+            self.profile("c", "CEO", employer="Elsewhere"),
+            self.profile("d", "CEO", end={"text": "Mar 2021"}),  # past job only
+            self.profile("e", "Founder's Office"),
+            self.profile("a", "duplicate"),
+        ]
+        with mock.patch.object(poc, "gemini_check", side_effect=research.ResearchError("x")):
+            people = {p["name"]: p for p in poc.classify(items, "Acme Inc", roles)}
+        self.assertEqual(len(people), 5)
+        self.assertEqual(people["b X"]["role"], "Founder")
+        self.assertIn("headline", people["b X"]["note"])
+        self.assertEqual(people["a X"]["role"], "")  # "Founded" is not a wording; Gemini judges it
+        self.assertIn("Elsewhere", people["c X"]["note"])
+        self.assertIn("unknown", people["d X"]["note"])
+        self.assertEqual(people["e X"]["role"], "")
+
+    def test_gemini_has_the_final_say(self):
+        items = [self.profile("a", "Building Acme", description="Founded Acme in 2019."),
+                 self.profile("b", "Founder's Office")]
+        answer = json.dumps([{"index": 0, "role": "founder", "reason": "Founded the company"},
+                             {"index": 1, "role": "Invented Role", "reason": "Staff in founder office"}])
+        with mock.patch.object(research, "generate", return_value=answer):
+            people = poc.classify(items, "Acme", ["Founder", "CEO"])
+        self.assertEqual((people[0]["name"], people[0]["role"]), ("a X", "Founder"))
+        self.assertEqual(people[1]["role"], "")
+        self.assertIn("founder office", people[1]["note"])
+
+    def test_people_searches(self):
+        self.assertEqual(research.people_searches(["Founder"], 8), [{"maxItems": 25}])
+        big = research.people_searches(["CFO", "Finance Manager", "Founder"], 120)
+        self.assertEqual([("seniorityLevelIds" in x, "functionIds" in x) for x in big],
+                         [(True, False), (False, True)])
+        only_finance = research.people_searches(["Finance Controller"], 300)
+        self.assertEqual(len(only_finance), 1)
 
     def test_contacts_are_looked_up_once_and_marked(self):
         company = self.add()
@@ -325,7 +374,8 @@ class LoginTest(unittest.TestCase):
         self.assertIn("SameSite=Strict", cookie)
         session = cookie.split(";")[0]
         self.assertEqual(self.request("/", cookie=session)[0].status, 200)
-        self.assertEqual(self.request("/", cookie=session[:-1] + "0")[0].status, 303)  # tampered
+        tampered = session[:-1] + ("1" if session.endswith("0") else "0")
+        self.assertEqual(self.request("/", cookie=tampered)[0].status, 303)
 
     def test_lockout_after_wrong_guesses(self):
         for _ in range(auth.MAX_FAILS):
