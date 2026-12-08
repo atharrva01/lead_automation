@@ -33,6 +33,9 @@ flowchart TD
 - **Size-based targeting:** different roles for different company sizes.
 - **Human in the loop:** emails are looked up only for people you tick.
 - **Manual additions:** add anyone the search missed.
+- **Two kinds of company:** *Prospect* finds people and their contacts; *Brief only*
+  saves a short summary, size, LinkedIn page and similar clients to a separate
+  `Briefs` tab, with no people search or contact lookups. The dashboard has a tab for each.
 - **Role check beyond the title:** small companies (50 or fewer) are searched
   without a title filter; bigger ones with every common wording of the target roles.
   Each person's current designation, headline and about text are then checked. Rules
@@ -131,6 +134,11 @@ and open <http://localhost:8000>.
 One row per contact, in a tab named `Contacts`:
 
 | Company name | Recent trigger | POC name | Email | Contact number | Designation | Company size | Similar clients |
+|---|---|---|---|---|---|---|---|
+
+Briefs go to a tab named `Briefs`, one row per company:
+
+| Company name | Website | Recent trigger | Company size | LinkedIn page | Brief | Similar clients | Date |
 |---|---|---|---|---|---|---|---|
 
 "Similar clients" lists up to four existing clients that Gemini picks as most like the

@@ -44,6 +44,31 @@
   .title p { margin:2px 0 0; color:var(--muted); }
   .title .actions { margin-left:auto; display:flex; gap:8px; }
 
+  /* ---------- View tabs ---------- */
+  .seg { display:inline-flex; background:#eceef4; border-radius:11px; padding:3px; gap:2px; margin-top:10px; }
+  .seg button { background:none; color:var(--muted); box-shadow:none; padding:7px 14px; border-radius:8px; font-weight:600; }
+  .seg button:hover:not(:disabled) { background:rgba(255,255,255,.6); color:var(--text); }
+  .seg button.on { background:#fff; color:var(--accent); box-shadow:var(--shadow-sm); }
+  .seg .count { background:#e2e5ee; color:var(--muted); border-radius:999px; padding:0 7px; font-size:12px; }
+  .seg button.on .count { background:var(--accent-soft); color:var(--accent); }
+
+  /* ---------- Mode choice ---------- */
+  .modes { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:20px; }
+  .mode { display:flex; gap:12px; align-items:flex-start; padding:14px; border:1.5px solid var(--line); border-radius:12px;
+          cursor:pointer; margin:0; font-weight:400; transition:border-color .15s, background .15s; }
+  .mode:hover { border-color:var(--line-strong); }
+  .mode:has(input:checked) { border-color:var(--accent); background:#faf8ff; }
+  .mode input { position:absolute; opacity:0; pointer-events:none; }
+  .mode .ic { width:34px; height:34px; border-radius:9px; display:grid; place-items:center; background:var(--accent-soft); color:var(--accent); flex:none; }
+  .mode b { display:block; font-size:14px; }
+  .mode small { color:var(--muted); font-size:12.5px; line-height:1.4; display:block; margin-top:2px; }
+
+  /* ---------- Briefs table ---------- */
+  td.wrap { white-space:normal; min-width:280px; max-width:460px; color:var(--text); line-height:1.45; }
+  td .tags { display:flex; flex-wrap:wrap; gap:4px; max-width:260px; white-space:normal; }
+  td .tags .tag { margin:0; font-size:12px; padding:2px 8px; background:#fff; color:var(--text); border:1px solid var(--line-strong); }
+  .co small a { color:var(--faint); }
+
   /* ---------- Stats ---------- */
   .stats { display:grid; grid-template-columns:repeat(4, 1fr); gap:14px; margin-bottom:18px; }
   .stat { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:16px 18px;
@@ -271,8 +296,12 @@
 <main>
   <div class="title">
     <div>
-      <h1>Leads</h1>
-      <p>Everything saved to the <b>Contacts</b> tab of your Google Sheet.</p>
+      <h1 id="viewTitle">Prospects</h1>
+      <p id="viewSub">Contacts saved to the <b>Contacts</b> tab of your Google Sheet.</p>
+      <div class="seg" role="tablist">
+        <button class="on" data-view="prospects" role="tab">Prospects <span class="count" id="nProspects">–</span></button>
+        <button data-view="briefs" role="tab">Briefs <span class="count" id="nBriefs">–</span></button>
+      </div>
     </div>
     <div class="actions">
       <button class="ghost" id="refresh" title="Reload from the sheet"><svg class="i"><use href="#i-refresh"/></svg>Refresh</button>
@@ -281,18 +310,25 @@
     </div>
   </div>
 
-  <div class="stats">
+  <div class="stats" id="stats">
     <div class="stat"><span class="ic c1"><svg class="i"><use href="#i-build"/></svg></span><div><div class="v" id="sCompanies">–</div><div class="l">Companies</div></div></div>
     <div class="stat"><span class="ic c2"><svg class="i"><use href="#i-users"/></svg></span><div><div class="v" id="sPeople">–</div><div class="l">Contacts</div></div></div>
     <div class="stat"><span class="ic c3"><svg class="i"><use href="#i-mail"/></svg></span><div><div class="v" id="sEmails">–</div><div class="l">Emails found</div></div></div>
     <div class="stat"><span class="ic c4"><svg class="i"><use href="#i-phone"/></svg></span><div><div class="v" id="sPhones">–</div><div class="l">Phones found</div></div></div>
   </div>
 
-  <div class="card">
+  <div class="card" id="prospectsCard">
     <div class="card-head">
       <h2>All contacts</h2><span class="muted" id="rowCount"></span>
     </div>
     <div class="tablewrap"><table id="leads"></table></div>
+  </div>
+
+  <div class="card" id="briefsCard" hidden>
+    <div class="card-head">
+      <h2>Company briefs</h2><span class="muted" id="briefCount"></span>
+    </div>
+    <div class="tablewrap"><table id="briefs"></table></div>
   </div>
 </main>
 
@@ -315,6 +351,15 @@
   <div class="d-body">
     <!-- Step 1 -->
     <form class="pane" data-pane="1" id="add">
+      <label style="margin-bottom:8px">What do you need?</label>
+      <div class="modes">
+        <label class="mode"><input type="radio" name="mode" value="prospect" checked>
+          <span class="ic"><svg class="i"><use href="#i-users"/></svg></span>
+          <span><b>Prospect</b><small>Find the right people, their emails and phone numbers.</small></span></label>
+        <label class="mode"><input type="radio" name="mode" value="brief">
+          <span class="ic"><svg class="i"><use href="#i-build"/></svg></span>
+          <span><b>Brief only</b><small>A short summary and similar clients. No people or contacts.</small></span></label>
+      </div>
       <div class="field"><label for="name">Company name</label><input id="name" required placeholder="Acme Inc." autocomplete="off"></div>
       <div class="field"><label for="website">Website</label><input id="website" required placeholder="acme.com" autocomplete="off">
         <div class="hint">We read the site to write a short description and find the LinkedIn page.</div></div>
@@ -412,6 +457,9 @@ let company = null;
 let own = [];
 let step = 1, reached = 1, saved = false;
 let leads = [], columns = [];
+let briefs = [], briefColumns = [];
+let view = "prospects";
+const isBrief = () => document.querySelector('input[name="mode"]:checked').value === "brief";
 
 /* ---------- helpers ---------- */
 function hash(text) { let h = 0; for (const c of text) h = (h * 31 + c.charCodeAt(0)) | 0; return Math.abs(h); }
@@ -501,6 +549,7 @@ function renderLeads(highlight) {
   $("sEmails").textContent = leads.filter(r => r[COL("Email")]?.includes("@")).length;
   $("sPhones").textContent = leads.filter(r => isFound(r[COL("Contact number")] || "")).length;
   $("rowCount").textContent = q ? `${rows.length} of ${leads.length}` : `${leads.length}`;
+  $("nProspects").textContent = new Set(leads.map(r => r[COL("Company name")])).size;
 
   if (!rows.length) {
     const cell = body.insertRow().insertCell();
@@ -565,21 +614,100 @@ async function loadSheet(highlight) {
   leads = order.reverse().flatMap(name => data.rows.filter(r => r[0] === name));
   renderLeads(highlight);
 }
-$("filter").oninput = () => renderLeads();
-$("refresh").onclick = () => busy($("refresh"), "Refreshing…", () => Promise.all([loadSheet(), loadInbox()]));
+$("filter").oninput = () => view === "briefs" ? renderBriefs() : renderLeads();
+$("refresh").onclick = () => busy($("refresh"), "Refreshing…", () => Promise.all([loadSheet(), loadBriefs(), loadInbox()]));
+
+function setView(next) {
+  view = next;
+  document.querySelectorAll(".seg button").forEach(b => b.classList.toggle("on", b.dataset.view === view));
+  const briefsOn = view === "briefs";
+  $("viewTitle").textContent = briefsOn ? "Briefs" : "Prospects";
+  $("viewSub").innerHTML = briefsOn
+    ? "Short company summaries with similar clients, saved to the <b>Briefs</b> tab."
+    : "Contacts saved to the <b>Contacts</b> tab of your Google Sheet.";
+  $("stats").hidden = $("prospectsCard").hidden = briefsOn;
+  $("briefsCard").hidden = !briefsOn;
+  briefsOn ? renderBriefs() : renderLeads();
+}
+document.querySelectorAll(".seg button").forEach(b => b.onclick = () => setView(b.dataset.view));
+
+const BCOL = name => briefColumns.indexOf(name);
+
+function renderBriefs(highlight) {
+  const q = $("filter").value.trim().toLowerCase();
+  const rows = q ? briefs.filter(r => r.join(" ").toLowerCase().includes(q)) : briefs;
+  $("nBriefs").textContent = briefs.length;
+  $("briefCount").textContent = q ? `${rows.length} of ${briefs.length}` : `${briefs.length}`;
+  const t = $("briefs");
+  t.replaceChildren();
+  const head = t.createTHead().insertRow();
+  ["Company", "Brief", "Similar clients", "Size", "Trigger", "Saved"].forEach(h => head.append(el("th", "", h)));
+  const body = t.createTBody();
+  if (!rows.length) {
+    const cell = body.insertRow().insertCell();
+    cell.colSpan = 6;
+    const box = el("div", "empty");
+    const art = el("div", "art"); art.append(icon(q ? "search" : "build"));
+    box.append(art, el("h3", "", q ? "No matches" : "No briefs yet"),
+               el("p", "", q ? "Try a different search." : "Save a company as a brief to see its summary and similar clients here."));
+    if (!q) { const b = el("button"); b.append(icon("plus"), "Add a brief"); b.onclick = openDrawer; box.append(b); }
+    cell.append(box);
+    return;
+  }
+  rows.forEach(r => {
+    const name = r[BCOL("Company name")];
+    const tr = body.insertRow();
+    if (highlight && name === highlight) tr.classList.add("fresh");
+    const c1 = tr.insertCell();
+    const co = el("div", "co");
+    const label = el("span", "", name);
+    const small = el("small");
+    const site = r[BCOL("Website")], li = r[BCOL("LinkedIn page")];
+    for (const [text, href] of [[site && site.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, ""), site], [li && "LinkedIn", li]]) {
+      if (!text || !/^https?:\/\//.test(href)) continue;
+      if (small.childNodes.length) small.append(" · ");
+      const a = el("a", "", text); a.href = href; a.target = "_blank"; a.rel = "noopener noreferrer";
+      small.append(a);
+    }
+    label.append(small);
+    co.append(companyLogo(name), label);
+    c1.append(co);
+    const brief = tr.insertCell(); brief.className = "wrap"; brief.textContent = r[BCOL("Brief")] || "";
+    const sim = tr.insertCell();
+    const tags = el("div", "tags");
+    (r[BCOL("Similar clients")] || "").split(",").map(x => x.trim()).filter(Boolean)
+      .forEach(c => tags.append(el("span", "tag", c)));
+    if (!tags.childNodes.length) tags.append(el("span", "dash", "—"));
+    sim.append(tags);
+    const size = tr.insertCell();
+    if (r[BCOL("Company size")]) size.append(el("span", "pill plain", r[BCOL("Company size")]));
+    const trig = tr.insertCell();
+    if (r[BCOL("Recent trigger")]) trig.append(el("span", "pill plain", r[BCOL("Recent trigger")]));
+    const date = tr.insertCell(); date.className = "muted"; date.textContent = r[BCOL("Date")] || "";
+  });
+}
+
+async function loadBriefs(highlight) {
+  const data = await api("/api/briefs");
+  if (!data) return;
+  briefColumns = data.columns;
+  briefs = data.rows.slice().reverse();  // newest first
+  renderBriefs(highlight);
+}
 
 /* ---------- drawer ---------- */
 function openDrawer() {
   company = null; own = []; step = 1; reached = 1; saved = false;
   $("add").reset(); $("funding").hidden = true;
   $("pocs").replaceChildren(); $("results").replaceChildren();
+  document.querySelector(`input[name="mode"][value="${view === "briefs" ? "brief" : "prospect"}"]`).checked = true;
   $("drawer").classList.add("open"); $("scrim").classList.add("open");
   $("drawer").setAttribute("aria-hidden", "false");
   render();
   setTimeout(() => $("name").focus(), 200);
 }
 function closeDrawer() {
-  if (reached === 4 && !saved && !confirm("Close without saving these contacts to the sheet?")) return;
+  if (!isBrief() && reached === 4 && !saved && !confirm("Close without saving these contacts to the sheet?")) return;
   $("drawer").classList.remove("open"); $("scrim").classList.remove("open");
   $("drawer").setAttribute("aria-hidden", "true");
 }
@@ -606,7 +734,15 @@ const STEPS = {
 
 function ticked() { return [...$("pocs").querySelectorAll("input:checked")].map(b => b.person); }
 
+const BRIEF_STEPS = {
+  1: {title: "Add a company", sub: "We'll write a short summary and find similar clients.", next: "Research company", icon: "spark"},
+  2: {title: "Review brief", sub: "Edit the summary if needed. Similar clients update when it changes.", next: "Save brief", icon: "sheet"},
+};
+
 function render() {
+  const brief = isBrief();
+  $("stepper").querySelectorAll("button").forEach(b => b.hidden = brief && Number(b.dataset.step) > 2);
+  $("stepper").querySelector('[data-step="2"]').lastChild.textContent = brief ? "Brief" : "Profile";
   document.querySelectorAll(".pane").forEach(p => p.hidden = Number(p.dataset.pane) !== step);
   $("stepper").querySelectorAll("button").forEach(b => {
     const n = Number(b.dataset.step);
@@ -614,7 +750,7 @@ function render() {
     b.disabled = n > reached;
     b.querySelector(".n").textContent = n < reached && n !== step ? "✓" : n;
   });
-  const s = STEPS[step];
+  const s = (brief ? BRIEF_STEPS : STEPS)[step];
   $("dTitle").textContent = company && step > 1 ? company.name : s.title;
   $("dSub").textContent = s.sub;
   $("back").hidden = step === 1;
@@ -629,12 +765,14 @@ function render() {
   const label = step === 3 && n ? `Find contacts for ${n}` : s.next;
   next.replaceChildren(label, icon(s.icon));
   next.disabled = step === 3 && !n;
-  $("footNote").textContent = step === 3 ? "EazyReach charges only when it finds something."
+  $("footNote").textContent = brief && step === 2 ? "Saved to the Briefs tab. No contact lookups."
+    : step === 3 ? "EazyReach charges only when it finds something."
     : step === 4 && saved ? "✓ Saved" : "";
 }
 
 /* ---------- step 1 ---------- */
 $("funded").onchange = () => $("funding").hidden = !$("funded").checked;
+document.querySelectorAll('input[name="mode"]').forEach(r => r.onchange = render);
 $("add").onsubmit = e => { e.preventDefault(); $("next").click(); };
 
 /* ---------- inbox ---------- */
@@ -821,11 +959,30 @@ async function saveToSheet() {
   loadSheet(name);
 }
 
+async function saveBrief() {
+  // Save any edits first, so the summary and similar clients in the sheet are current.
+  const updated = await api("/api/profile", {
+    id: company.id, description: $("description").value,
+    linkedin: $("linkedin").value, employees: $("employees").value
+  });
+  if (!updated) return;
+  showCompany(updated);
+  const data = await api("/api/brief/save", {id: company.id});
+  if (!data) return;
+  saved = true;
+  toast(`Saved a brief for ${company.name}.`, "",
+        data.tab ? {text: "Open sheet ↗", href: data.location} : null);
+  const name = company.name;
+  closeDrawer();
+  setView("briefs");
+  loadBriefs(name);
+}
+
 /* ---------- footer action ---------- */
 $("next").onclick = () => {
   const actions = {
     1: ["Researching…", research],
-    2: ["Saving…", saveProfile],
+    2: isBrief() ? ["Saving brief…", saveBrief] : ["Saving…", saveProfile],
     3: ["Looking up contacts…", findContacts],
     4: ["Saving…", saveToSheet],
   };
@@ -835,6 +992,7 @@ $("next").onclick = () => {
 
 render();
 loadSheet();
+loadBriefs();
 loadInbox();
 </script>
 </body>

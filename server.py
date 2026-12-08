@@ -228,6 +228,26 @@ def save_to_sheet(data):
             "tab": sheets.TAB if sheets.configured() else ""}
 
 
+def save_brief(data):
+    """Save the company as a brief: no people or contacts, just who they are and which of
+    our clients are like them."""
+    company = _get_company(data)
+    if not company.get("description"):
+        raise UserError("Add a description before saving the brief.")
+    values = [company["name"], company["website"], company["trigger"],
+              rules.size_label(company["employees"]), company["linkedin"],
+              company["description"], ", ".join(company.get("similar_clients") or []),
+              inbox.today()]
+    location = store.write_brief(values)
+    if company.get("inbox_row"):
+        try:
+            inbox.mark(company["name"], f"Saved as brief, {inbox.today()}", company["inbox_row"])
+        except sheets.SheetError:
+            pass  # the brief is saved; a missed status update is not worth an error
+    return {"saved": 1, "location": location,
+            "tab": store.BRIEFS_TAB if sheets.configured() else ""}
+
+
 def inbox_status(_data=None):
     items = inbox.pending()
     return {"pending": len(items), "next": items[0]["name"] if items else "",
@@ -260,6 +280,7 @@ ACTIONS = {
     "/api/people/parse": parse_people,
     "/api/contacts": get_contacts,
     "/api/save": save_to_sheet,
+    "/api/brief/save": save_brief,
     "/api/inbox/next": inbox_next,
 }
 
@@ -335,6 +356,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, inbox_status())
             except sheets.SheetError as error:
                 return self._send(502, {"error": str(error)})
+        if path == "/api/briefs":
+            try:
+                rows = store.read_briefs()
+            except sheets.SheetError as error:
+                return self._send(502, {"error": str(error)})
+            return self._send(200, {"columns": store.BRIEF_COLUMNS, "rows": rows})
         if path == "/api/sheet":
             try:
                 rows = store.read_sheet()

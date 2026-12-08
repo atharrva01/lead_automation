@@ -100,33 +100,34 @@ def tab_link(tab):
     return f"{url()}#gid={tab_id}" if tab_id is not None else url()
 
 
-def read_rows(columns):
+def read_rows(columns, tab=TAB):
     session = _session()
-    if _tab_id(session) is None:
+    if _tab_id(session, tab) is None:
         return []
     width = len(columns)
-    return [(row + [""] * width)[:width] for row in _values(session, width)[1:]]
+    return [(row + [""] * width)[:width] for row in _values(session, width, tab)[1:]]
 
 
-def write_rows(columns, company_name, rows):
+def write_rows(columns, company_name, rows, tab=TAB):
     """Add the rows, replacing any this company already had. Returns a link to the tab."""
     session = _session()
-    tab_id = _tab_id(session)
+    tab_id = _tab_id(session, tab)
     if tab_id is None:
-        tab_id = _add_tab(session, TAB)
+        tab_id = _add_tab(session, tab)
 
-    existing = _values(session, len(columns))
+    width = len(columns)
+    existing = _values(session, width, tab)
     if not existing:
         rows = [columns] + rows
-    elif len(existing[0]) < len(columns):
+    elif len(existing[0]) < width:
         # A column was added since the tab was created: extend its header.
-        _call(session, "PUT", f"/values/{_span(len(columns), header=True)}",
+        _call(session, "PUT", f"/values/{_span(width, header=True, tab=tab)}",
               params={"valueInputOption": "RAW"}, json={"values": [columns]})
     old = [i for i, row in enumerate(existing) if i and row and row[0] == company_name]
 
     # Add first, then delete, so a failure part-way never loses data.
     # RAW keeps text as text: no formulas run and phone numbers stay intact.
-    _call(session, "POST", f"/values/{_span(len(columns))}:append",
+    _call(session, "POST", f"/values/{_span(width, tab=tab)}:append",
           params={"valueInputOption": "RAW"}, json={"values": rows})
     if old:
         _call(session, "POST", ":batchUpdate", json={"requests": [

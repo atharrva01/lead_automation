@@ -118,6 +118,18 @@ class AppTest(unittest.TestCase):
                       research.read_size(item, "https://other.com")[1])
         self.assertIsNone(research.read_size({}, "https://acme.com")[0])
 
+    def test_brief_is_saved_without_contacts(self):
+        company = server.add_company({"name": "Acme", "website": "acme.com"})
+        result = server.save_brief({"id": company["id"]})
+        self.assertEqual(result["saved"], 1)
+        server.save_brief({"id": company["id"]})  # saving again replaces, not duplicates
+        rows = store.read_briefs()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0][0], "Acme")
+        self.assertEqual(rows[0][5], "d")  # the description
+        self.assertEqual(rows[0][6], "Alpha, Beta")  # similar clients
+        self.assertEqual(store.read_sheet(), [])  # nothing went to the contacts tab
+
     def test_role_rules(self):
         roles = ["Founder", "Co-founder", "CEO", "Finance Manager"]
         expected = {
