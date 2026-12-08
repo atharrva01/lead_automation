@@ -6,6 +6,7 @@ from unittest import mock
 
 import auth
 import clients
+import inbox
 import research
 import rules
 import server
@@ -214,6 +215,56 @@ class AppTest(unittest.TestCase):
                     "Asha, https://evil.com/in/asha"):
             with self.assertRaises(server.UserError):
                 server.parse_people({"text": bad})
+
+    def fill_inbox(self, *rows):
+        inbox._read()  # creates the file with its header
+        with inbox._file().open("a", newline="", encoding="utf-8") as handle:
+            import csv
+            csv.writer(handle).writerows(rows)
+
+    def status(self, name):
+        return next(r[inbox.STATUS] for r in inbox._read()[1:] if r[0] == name)
+
+    def test_inbox_researches_oldest_pending_and_marks_it(self):
+        self.fill_inbox(["Done Co", "done.com", "", "", "Saved 1 contact(s)"],
+                        ["Acme", "acme.com", "Seed", "", ""],
+                        ["Beta", "beta.com", "", "", ""],
+                        ["", "", "", "", ""])
+        self.assertEqual(server.inbox_status()["pending"], 2)
+        company = server.inbox_next({})
+        self.assertEqual(company["name"], "Acme")
+        self.assertEqual(company["trigger"], "Funding, Seed")
+        self.assertEqual(company["inbox_left"], 1)
+        self.assertTrue(self.status("Acme").startswith("Researched"))
+        self.assertEqual(server.inbox_status()["next"], "Beta")
+
+        company = server.search_people({"id": company["id"]})
+        server.get_contacts({"id": company["id"], "pocs": company["suggestions"]})
+        server.save_to_sheet({"id": company["id"]})
+        self.assertTrue(self.status("Acme").startswith("Saved 1 contact(s)"))
+        self.assertEqual(self.status("Done Co"), "Saved 1 contact(s)")
+
+    def test_inbox_skips_bad_rows_and_reports_empty(self):
+        self.fill_inbox(["Broken", "not a site", "", "", ""])
+        with self.assertRaises(server.UserError):
+            server.inbox_next({})
+        self.assertTrue(self.status("Broken").startswith("Skipped"))
+        with self.assertRaises(server.UserError):
+            server.inbox_next({})
+        self.assertEqual(server.inbox_status()["pending"], 0)
+
+    def test_inbox_mark_follows_the_name_when_rows_move(self):
+        self.fill_inbox(["Acme", "acme.com", "", "", ""])
+        company = server.inbox_next({})
+        rows = inbox._read()
+        rows.insert(1, ["New Co", "new.com", "", "", ""])  # someone added a row above
+        inbox._write_local(rows)
+        company = server.search_people({"id": company["id"]})
+        server.get_contacts({"id": company["id"], "pocs": company["suggestions"]})
+        server.save_to_sheet({"id": company["id"]})
+        self.assertEqual(self.status("New Co"), "")
+        self.assertTrue(self.status("Acme").startswith("Saved"))
+
 
 class LoginTest(unittest.TestCase):
     """Runs the real server on a spare port with login switched on."""

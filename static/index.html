@@ -129,6 +129,8 @@
   button:disabled { opacity:.5; cursor:not-allowed; }
   button.ghost { background:#fff; color:var(--text); border-color:var(--line-strong); box-shadow:var(--shadow-sm); }
   button.ghost:hover:not(:disabled) { background:#f6f7fb; }
+  .count { display:inline-block; min-width:20px; padding:1px 7px; margin-left:2px; border-radius:999px;
+           background:var(--accent-soft); color:var(--accent); font-size:12px; font-weight:700; text-align:center; }
   button.text { background:none; color:var(--accent); box-shadow:none; padding:6px 8px; }
   button.text:hover:not(:disabled) { background:var(--accent-soft); }
   button.icon { background:none; color:var(--muted); box-shadow:none; padding:7px; }
@@ -270,6 +272,7 @@
     </div>
     <div class="actions">
       <button class="ghost" id="refresh" title="Reload from the sheet"><svg class="i"><use href="#i-refresh"/></svg>Refresh</button>
+      <button class="ghost" id="fromInbox" title="Research the next company waiting in the 'New companies' tab"><svg class="i"><use href="#i-list"/></svg>From inbox <span class="count" id="inboxCount">–</span></button>
       <button id="openNew"><svg class="i"><use href="#i-plus"/></svg>Add company</button>
     </div>
   </div>
@@ -559,7 +562,7 @@ async function loadSheet(highlight) {
   renderLeads(highlight);
 }
 $("filter").oninput = () => renderLeads();
-$("refresh").onclick = () => busy($("refresh"), "Refreshing…", () => loadSheet());
+$("refresh").onclick = () => busy($("refresh"), "Refreshing…", () => Promise.all([loadSheet(), loadInbox()]));
 
 /* ---------- drawer ---------- */
 function openDrawer() {
@@ -629,6 +632,32 @@ function render() {
 /* ---------- step 1 ---------- */
 $("funded").onchange = () => $("funding").hidden = !$("funded").checked;
 $("add").onsubmit = e => { e.preventDefault(); $("next").click(); };
+
+/* ---------- inbox ---------- */
+let inboxInfo = null;
+async function loadInbox() {
+  const response = await fetch("/api/inbox").catch(() => null);
+  if (!response || !response.ok) { $("inboxCount").textContent = "!"; return; }
+  inboxInfo = await response.json();
+  $("inboxCount").textContent = inboxInfo.pending;
+  $("fromInbox").title = inboxInfo.pending
+    ? `Next up: ${inboxInfo.next}. Researches it and marks it in the '${inboxInfo.tab}' tab.`
+    : `Nothing waiting. Add rows (name, website, round, source) to the '${inboxInfo.tab}' tab.`;
+}
+$("fromInbox").onclick = () => busy($("fromInbox"), "Researching…", async () => {
+  if (inboxInfo && !inboxInfo.pending) {
+    toast(`The inbox is empty. Add companies to the '${inboxInfo.tab}' tab.`, "",
+          /^https?:/.test(inboxInfo.link) ? {text: "Open tab ↗", href: inboxInfo.link} : null);
+    return;
+  }
+  const data = await api("/api/inbox/next", {});
+  if (!data) return;
+  openDrawer();
+  own = [];
+  showCompany(data);
+  reached = 2; step = 2; render();
+  toast(`From inbox: ${data.name}. ${data.inbox_left} more waiting.`);
+}).then(loadInbox);
 
 async function research() {
   if (!$("add").reportValidity()) return;
@@ -799,6 +828,7 @@ $("next").onclick = () => {
 
 render();
 loadSheet();
+loadInbox();
 </script>
 </body>
 </html>

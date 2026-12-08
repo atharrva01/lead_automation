@@ -14,6 +14,7 @@ from urllib.parse import parse_qs, urlparse
 
 import auth
 import clients
+import inbox
 import research
 import rules
 import services
@@ -214,8 +215,39 @@ def save_to_sheet(data):
     location = store.write_rows(company["name"], company["trigger"], rows,
                                 rules.size_label(company["employees"]),
                                 ", ".join(company.get("similar_clients") or []))
+    if company.get("inbox_row"):
+        try:
+            inbox.mark(company["name"], f"Saved {len(rows)} contact(s), {inbox.today()}",
+                       company["inbox_row"])
+        except sheets.SheetError:
+            pass  # the contacts are saved; a missed status update is not worth an error
     return {"saved": len(rows), "location": location,
             "tab": sheets.TAB if sheets.configured() else ""}
+
+
+def inbox_status(_data=None):
+    items = inbox.pending()
+    return {"pending": len(items), "next": items[0]["name"] if items else "",
+            "tab": inbox.TAB, "link": inbox.link()}
+
+
+def inbox_next(_data):
+    """Research the oldest company waiting in the inbox tab."""
+    items = inbox.pending()
+    if not items:
+        raise UserError(f"The inbox is empty. Add companies to the '{inbox.TAB}' tab.")
+    item = items[0]
+    try:
+        company = add_company({"name": item["name"], "website": item["website"],
+                               "funded": bool(item["round"] or item["source"]),
+                               "round": item["round"], "source": item["source"]})
+    except UserError as error:
+        inbox.mark(item["name"], f"Skipped: {error}", item["row"])
+        raise UserError(f"Skipped {item['name']}: {error} Fix the row and clear its Status to retry.")
+    company["inbox_row"] = item["row"]
+    store.save_company(company)
+    inbox.mark(item["name"], f"Researched {inbox.today()}", item["row"])
+    return {**company, "inbox_left": len(items) - 1}
 
 
 ACTIONS = {
@@ -225,6 +257,7 @@ ACTIONS = {
     "/api/people/parse": parse_people,
     "/api/contacts": get_contacts,
     "/api/save": save_to_sheet,
+    "/api/inbox/next": inbox_next,
 }
 
 
@@ -289,6 +322,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._redirect("/login")
         if path == "/":
             return self._send(200, PAGE.read_bytes(), "text/html")
+        if path == "/api/inbox":
+            try:
+                return self._send(200, inbox_status())
+            except sheets.SheetError as error:
+                return self._send(502, {"error": str(error)})
         if path == "/api/sheet":
             try:
                 rows = store.read_sheet()

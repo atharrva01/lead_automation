@@ -37,6 +37,25 @@ flowchart TD
 - **Cost control:** spending caps on scraper runs, people search only on click,
   and email results reused for the same company entry.
 - **Clean output:** saving a company again replaces its rows.
+- **Inbox:** queue newly funded companies in a sheet tab and research them one
+  click at a time, with each row's progress written back to the sheet.
+
+### Inbox
+
+The app creates a **New companies** tab in the same Google Sheet the first time it
+loads. Add one row per company:
+
+| Company name | Website | Funding round | Source link | Status |
+|---|---|---|---|---|
+| Acme | acme.com | Series A | https://news.example/acme | *(leave empty)* |
+
+Rows can come from anyone with the sheet, a Google Form, or Zapier/Make. **From
+inbox** in the app takes the oldest row with an empty Status, researches it and
+opens it at the profile step. The Status column then reads `Researched <date>`,
+`Saved 3 contact(s), <date>` once contacts are saved, or `Skipped: <reason>` if the
+row could not be used (fix it and clear the Status to retry). The queue lives in
+the sheet, so it survives restarts on Render's free plan. Without Google Sheets it
+uses `data/inbox.csv`.
 
 ### Targeting rules
 
@@ -121,6 +140,7 @@ company, chosen only from `private/clients.json` (kept out of git).
 | `services.py` | EazyReach email and phone lookup |
 | `clients.py` | Similar existing clients |
 | `sheets.py` | Google Sheets reading and writing |
+| `inbox.py` | The New companies queue tab |
 | `store.py` | Local storage and CSV fallback |
 | `static/index.html` | The user interface |
 | `test_app.py` | Automated tests |
@@ -177,6 +197,5 @@ the terms and the privacy and outreach laws that apply to you before using this.
 
 ## Planned
 
-- Read newly funded companies from an existing sheet automatically.
 - Use DeBounce and EazyReach for email validation and phone numbers.
 - Deploy with a login for team access.

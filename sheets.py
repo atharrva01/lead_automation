@@ -51,21 +51,53 @@ def _call(session, method, path, **kwargs):
     return response.json()
 
 
-def _tab_id(session):
+def _tab_id(session, tab=TAB):
     info = _call(session, "GET", "", params={"fields": "sheets.properties(title,sheetId)"})
     for sheet in info["sheets"]:
-        if sheet["properties"]["title"] == TAB:
+        if sheet["properties"]["title"] == tab:
             return sheet["properties"]["sheetId"]
     return None
 
 
-def _span(width, header=False):
+def _add_tab(session, tab):
+    reply = _call(session, "POST", ":batchUpdate",
+                  json={"requests": [{"addSheet": {"properties": {"title": tab}}}]})
+    return reply["replies"][0]["addSheet"]["properties"]["sheetId"]
+
+
+def _span(width, header=False, tab=TAB):
     last = chr(ord("A") + width - 1)
-    return quote(f"{TAB}!A1:{last}1" if header else f"{TAB}!A:{last}")
+    return quote(f"{tab}!A1:{last}1" if header else f"{tab}!A:{last}")
 
 
-def _values(session, width):
-    return _call(session, "GET", f"/values/{_span(width)}").get("values", [])
+def _values(session, width, tab=TAB):
+    return _call(session, "GET", f"/values/{_span(width, tab=tab)}").get("values", [])
+
+
+def read_tab(tab, columns):
+    """All rows of a tab, header included and padded to the columns. Creates the tab
+    with that header if it does not exist yet, so people know what to fill in."""
+    session = _session()
+    if _tab_id(session, tab) is None:
+        _add_tab(session, tab)
+        _call(session, "PUT", f"/values/{_span(len(columns), header=True, tab=tab)}",
+              params={"valueInputOption": "RAW"}, json={"values": [columns]})
+        return [list(columns)]
+    width = len(columns)
+    return [(row + [""] * width)[:width] for row in _values(session, width, tab)]
+
+
+def set_cell(tab, row, column, value):
+    """Write one cell. row counts from 0 (the header); column counts from 0 (A)."""
+    cell = quote(f"{tab}!{chr(ord('A') + column)}{row + 1}")
+    _call(_session(), "PUT", f"/values/{cell}",
+          params={"valueInputOption": "RAW"}, json={"values": [[value]]})
+
+
+def tab_link(tab):
+    session = _session()
+    tab_id = _tab_id(session, tab)
+    return f"{url()}#gid={tab_id}" if tab_id is not None else url()
 
 
 def read_rows(columns):
@@ -81,9 +113,7 @@ def write_rows(columns, company_name, rows):
     session = _session()
     tab_id = _tab_id(session)
     if tab_id is None:
-        reply = _call(session, "POST", ":batchUpdate",
-                      json={"requests": [{"addSheet": {"properties": {"title": TAB}}}]})
-        tab_id = reply["replies"][0]["addSheet"]["properties"]["sheetId"]
+        tab_id = _add_tab(session, TAB)
 
     existing = _values(session, len(columns))
     if not existing:
