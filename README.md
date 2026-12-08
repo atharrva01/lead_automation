@@ -19,7 +19,7 @@ flowchart TD
     B --> C[Gemini: short description]
     B --> D[Apify: LinkedIn company size]
     D --> E[Rules: target roles for that size]
-    E --> F[Apify: leaders and finance staff, full profiles]
+    E --> F[Apify: people at the company, short profiles]
     F --> F2[Rules + Gemini: who really holds a target role]
     F2 --> G{Human review: approve, reject or add}
     G --> H[EazyReach: email and phone lookup]
@@ -33,12 +33,12 @@ flowchart TD
 - **Size-based targeting:** different roles for different company sizes.
 - **Human in the loop:** emails are looked up only for people you tick.
 - **Manual additions:** add anyone the search missed.
-- **Role check beyond the title:** LinkedIn is searched by seniority and function,
-  not exact title words, and each profile's current job, its description, headline
-  and about text are checked. Rules know other wordings ("Chief Executive Officer",
-  "Manager - Finance") and ignore misleading ones ("Founder's Office", "Ex-CFO",
-  "Assistant to the CEO"); Gemini then gives the final answer with a reason.
-  See `poc.py`.
+- **Role check beyond the title:** small companies (50 or fewer) are searched
+  without a title filter; bigger ones with every common wording of the target roles.
+  Each person's current designation, headline and about text are then checked. Rules
+  know other wordings ("Chief Executive Officer", "Manager - Finance") and ignore
+  misleading ones ("Founder's Office", "Ex-CFO", "Assistant to the CEO"); Gemini gives
+  the final answer with a reason. About $0.06 of Apify credit per search. See `poc.py`.
 - **Honest results:** doubtful emails are marked unconfirmed, and people whose
   role or employer looks wrong are flagged.
 - **Cost control:** spending caps on scraper runs, people search only on click,

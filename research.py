@@ -216,37 +216,29 @@ def company_size(linkedin, website):
         raise ResearchError("The company size could not be fetched.")
 
 
-# Full mode reads work history, headline and about: $8 per 1,000 profiles plus $0.02 per
-# search. A search reads at most 25 people (about $0.22); the charge cap is per search.
-PROFILE_MODE = "Full ($8 per 1k)"
+# Short mode gives each person's current job titles, employers and about text:
+# $0.02 per search plus about $0.004 per person, at most 10 people (about $0.06).
+PROFILE_MODE = "Short ($4 per 1k)"
 PEOPLE_ACTOR = ("https://api.apify.com/v2/acts/harvestapi~linkedin-company-employees/"
-                "run-sync-get-dataset-items?maxTotalChargeUsd=0.25&timeout=120")
+                "run-sync-get-dataset-items?maxTotalChargeUsd=0.10&timeout=120")
 
 
 def _plain(text):
     return "".join(ch for ch in str(text or "").lower() if ch.isalnum())
 
 
-# LinkedIn search filters (from the scraper's input schema).
-SENIORITY_OWNER_AND_CXO = ["310", "320"]   # CXO, Owner / Partner
-FUNCTION_FINANCE = ["1", "10"]             # Accounting, Finance
-LEADER_ROLES = {"Founder", "Co-founder", "CEO", "CFO"}
-FINANCE_ROLES = {"CFO", "Finance Head", "Finance Director", "Finance Controller", "Finance Manager"}
 SMALL_COMPANY = 50
+PEOPLE_PER_SEARCH = 10
 
 
 def people_searches(roles, employees):
-    """The LinkedIn searches to run. Searching by seniority and function, not by exact
-    title words, finds people whose designation is worded differently."""
+    """One search per click, to keep the cost at about $0.06.
+    Small companies: the first 10 employees, whatever their title, judged one by one.
+    Bigger ones: every common wording of the target roles, not just one title."""
+    import poc
     if employees is None or employees <= SMALL_COMPANY:
-        # Small team: read everyone (up to 25) and judge each profile ourselves.
-        return [{"maxItems": 25}]
-    searches = []
-    if LEADER_ROLES & set(roles):
-        searches.append({"seniorityLevelIds": SENIORITY_OWNER_AND_CXO, "maxItems": 15})
-    if FINANCE_ROLES & set(roles):
-        searches.append({"functionIds": FUNCTION_FINANCE, "maxItems": 20})
-    return searches
+        return [{"maxItems": PEOPLE_PER_SEARCH}]
+    return [{"jobTitles": poc.search_titles(roles), "maxItems": PEOPLE_PER_SEARCH}]
 
 
 def _run_search(linkedin, search, token):
@@ -262,27 +254,21 @@ def _run_search(linkedin, search, token):
 
 
 def find_people(linkedin, company_name, roles, employees=None):
-    """Search LinkedIn, then check every profile's current job, its description, headline
-    and about text against the target roles (rules, then Gemini). See poc.py."""
+    """Search LinkedIn, then check every profile's current designation, headline and about
+    text against the target roles (rules, then Gemini). See poc.py."""
     import poc
-    from concurrent.futures import ThreadPoolExecutor
 
     token = setting("APIFY_TOKEN")
     if not token:
         raise ResearchError("No Apify token in .env.")
-    searches = people_searches(roles, employees)
-    items, errors = [], []
-    with ThreadPoolExecutor(max_workers=len(searches)) as pool:
-        futures = [pool.submit(_run_search, linkedin, s, token) for s in searches]
-        for future in futures:
-            try:
-                items.extend(future.result())
-            except urllib.error.HTTPError as error:
-                errors.append(f"Apify error {error.code}")
-            except (OSError, ValueError, TypeError, AttributeError):
-                errors.append("did not finish")
-    if errors and not items:
-        raise ResearchError(f"The people search failed ({errors[0]}). Try again.")
+    items = []
+    try:
+        for search in people_searches(roles, employees):
+            items.extend(_run_search(linkedin, search, token))
+    except urllib.error.HTTPError as error:
+        raise ResearchError(f"The people search failed (Apify error {error.code}).")
+    except (OSError, ValueError, TypeError, AttributeError):
+        raise ResearchError("The people search did not finish. Try again.")
     return poc.classify(items, company_name, roles)
 
 

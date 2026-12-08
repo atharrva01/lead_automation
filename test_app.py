@@ -172,12 +172,21 @@ class AppTest(unittest.TestCase):
         self.assertIn("founder office", people[1]["note"])
 
     def test_people_searches(self):
-        self.assertEqual(research.people_searches(["Founder"], 8), [{"maxItems": 25}])
-        big = research.people_searches(["CFO", "Finance Manager", "Founder"], 120)
-        self.assertEqual([("seniorityLevelIds" in x, "functionIds" in x) for x in big],
-                         [(True, False), (False, True)])
-        only_finance = research.people_searches(["Finance Controller"], 300)
-        self.assertEqual(len(only_finance), 1)
+        self.assertEqual(research.people_searches(["Founder"], 8), [{"maxItems": 10}])
+        self.assertEqual(research.people_searches(["Founder"], None), [{"maxItems": 10}])
+        big = research.people_searches(["CFO", "Finance Manager"], 120)
+        self.assertEqual(len(big), 1)  # one search per click keeps the cost down
+        self.assertIn("Chief Financial Officer", big[0]["jobTitles"])
+        self.assertIn("Manager Finance", big[0]["jobTitles"])
+
+    def test_short_format_profiles(self):
+        item = {"firstName": "a", "lastName": "X", "linkedinUrl": "https://www.linkedin.com/in/a",
+                "summary": "I run Acme.",
+                "currentPositions": [{"title": "Manager - Finance", "companyName": "Acme",
+                                      "current": True}]}
+        with mock.patch.object(poc, "gemini_check", side_effect=research.ResearchError("x")):
+            person = poc.classify([item], "Acme", ["Finance Manager"])[0]
+        self.assertEqual((person["role"], person["note"]), ("Finance Manager", ""))
 
     def test_contacts_are_looked_up_once_and_marked(self):
         company = self.add()

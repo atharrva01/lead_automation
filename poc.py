@@ -5,8 +5,8 @@
    in any order, so "Manager - Finance" counts as "Finance Manager".
 2. Misleading wordings never count: "Founder's Office", "Ex-CFO", "Assistant to
    the CEO", "Advisor", "Intern" and so on.
-3. The job at this company is checked first (its designation and description), then
-   the headline and about text, so people whose role is not in their title are found.
+3. The designation of the current job at this company is checked first (and its
+   description, when the scraper gives one), then the headline and about text.
 4. Gemini reads the same facts and gives the final answer with a short reason. If
    Gemini is unavailable, the rule result is used.
 """
@@ -30,6 +30,29 @@ ROLE_WORDINGS = {
     "Finance Manager": ["finance manager", "financial manager", "manager finance",
                         "manager accounts finance", "finance accounts manager"],
 }
+
+# How each role is written on LinkedIn, used as search terms for bigger companies.
+SEARCH_TITLES = {
+    "Founder": ["Founder", "Co-Founder", "Founding Partner"],
+    "Co-founder": ["Co-Founder", "Cofounder"],
+    "CEO": ["CEO", "Chief Executive Officer", "Managing Director"],
+    "CFO": ["CFO", "Chief Financial Officer"],
+    "Finance Head": ["Head of Finance", "Finance Head", "VP Finance", "Vice President Finance"],
+    "Finance Director": ["Finance Director", "Director of Finance"],
+    "Finance Controller": ["Financial Controller", "Finance Controller"],
+    "Finance Manager": ["Finance Manager", "Manager Finance", "Financial Manager",
+                        "Finance and Accounts Manager"],
+}
+
+
+def search_titles(roles):
+    titles = []
+    for role in roles:
+        for title in SEARCH_TITLES.get(role, [role]):
+            if title not in titles:
+                titles.append(title)
+    return titles
+
 
 # Phrases that make a match misleading. Checked as whole words.
 NOT_THE_ROLE = [

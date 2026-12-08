@@ -360,7 +360,7 @@
         <button id="search"><svg class="i"><use href="#i-search"/></svg>Find people with Apify</button>
         <button class="ghost" id="manual"><svg class="i"><use href="#i-list"/></svg>Paste a list</button>
       </div>
-      <div class="hint" id="searchNote">Reads full LinkedIn profiles: about $0.25 of Apify credit per click ($0.45 for companies over 50 people).</div>
+      <div class="hint" id="searchNote">Uses about $0.06 of Apify credit per click.</div>
       <div id="manualBox" hidden style="margin-top:12px">
         <label for="manualText">One person per line: name, title, LinkedIn profile link</label>
         <textarea id="manualText" rows="4" placeholder="Asha Rao, Co-founder, https://www.linkedin.com/in/asha-rao"></textarea>
@@ -697,7 +697,7 @@ function showCompany(data) {
     || "Picked from your client list. Saved to the sheet. Updates when you change the description.";
   $("ruleNote").textContent = data.employees == null ? "Choose the company size in the profile to get role suggestions."
     : data.roles.length ? "" : "No automatic suggestions for this size. Add people yourself.";
-  $("searchNote").textContent = data.search_note || "Reads full LinkedIn profiles: about $0.25 of Apify credit per click ($0.45 for companies over 50 people).";
+  $("searchNote").textContent = data.search_note || "Uses about $0.06 of Apify credit per click.";
   $("search").hidden = !data.roles.length;
   $("pocs").replaceChildren();
   // People whose role is confirmed and who carry no warning start ticked.
