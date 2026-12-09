@@ -290,11 +290,12 @@ def find_people(linkedin, company_name, roles, employees=None):
 def company_profile(name, website):
     """Fill in what can be found. Problems go in 'warning'; nothing is made up."""
     profile = {"description": "", "linkedin": "", "employees": None,
-               "size_note": "", "warning": "", "cin": ""}
+               "size_note": "", "warning": "", "cin": "", "site_text": ""}
     try:
         page_text, profile["linkedin"] = read_website(website)
         profile["cin"] = LAST_CIN.get(website, "")
         profile["description"] = describe(name, page_text)
+        profile["site_text"] = page_text[:4000]  # kept for the policy use cases
     except ResearchError as error:
         profile["warning"] = f"{error} Type the description yourself."
     if profile["linkedin"]:
