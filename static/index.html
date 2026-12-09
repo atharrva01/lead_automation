@@ -113,6 +113,27 @@
   .actions .hint { color:var(--muted); font-size:13px; }
   .empty-people { padding:16px; text-align:center; color:var(--muted); border:1.5px dashed var(--line-strong); border-radius:12px; }
 
+  .flags { display:flex; flex-wrap:wrap; gap:8px; margin:0 22px; padding-top:14px; }
+  .flag { padding:7px 11px; border-radius:10px; font-size:13px; background:var(--accent-soft); color:#3b2a8f; }
+  .flag.warn { background:var(--warn-soft); color:var(--warn); }
+  .prio { display:inline-flex; align-items:center; gap:6px; padding:3px 10px; border-radius:999px; font-size:12px; font-weight:700; }
+  .prio.High { background:#fde8e8; color:#b42318; }
+  .prio.Medium { background:var(--warn-soft); color:var(--warn); }
+  .prio.Low { background:#f1f3f8; color:var(--muted); }
+  .facts { display:grid; grid-template-columns:120px 1fr; gap:8px 14px; margin-top:12px; font-size:13.5px; }
+  .facts dt { color:var(--muted); font-size:12.5px; padding-top:2px; }
+  .facts dd { margin:0; }
+  .policies { display:grid; gap:6px; }
+  .policy { display:flex; gap:8px; align-items:baseline; }
+  .policy b { font-weight:600; white-space:nowrap; }
+  .policy span { color:var(--muted); font-size:13px; }
+  .bulk { margin-top:14px; display:grid; gap:10px; }
+  .bulk-list { display:grid; gap:4px; font-size:13px; }
+  .bulk-list div { display:flex; gap:8px; align-items:center; }
+  select.status { padding:4px 8px; border-radius:8px; font-size:12.5px; width:auto; }
+  td .co-link { cursor:pointer; }
+  td .co-link:hover b { color:var(--accent); text-decoration:underline; }
+
   /* Tables */
   .saved { margin-top:28px; }
   .saved-head { display:flex; align-items:center; gap:12px; padding:14px 18px; border-bottom:1px solid var(--line); flex-wrap:wrap; }
@@ -120,7 +141,8 @@
   .seg button { background:none; color:var(--muted); padding:6px 14px; border-radius:8px; }
   .seg button:hover:not(:disabled) { background:rgba(255,255,255,.6); color:var(--text); }
   .seg button.on { background:#fff; color:var(--accent); box-shadow:var(--shadow-sm); }
-  .saved-head input { width:min(260px, 100%); margin-left:auto; padding:7px 12px; }
+  .saved-head input { width:min(240px, 100%); margin-left:auto; padding:7px 12px; }
+  .saved-head .ghost { padding:7px 12px; font-size:13px; }
   .tablewrap { overflow:auto; max-height:560px; }
   table { border-collapse:separate; border-spacing:0; width:100%; }
   th { position:sticky; top:0; background:#fafbfd; text-align:left; font-size:11.5px; font-weight:600; color:var(--muted);
@@ -184,6 +206,16 @@
     <div class="extras">
       <label style="display:flex; gap:6px; align-items:center; cursor:pointer"><input type="checkbox" id="funded"> Raised funding recently</label>
       <button type="button" class="link" id="fromInbox" hidden>Next from inbox</button>
+      <button type="button" class="link" id="bulkToggle">Brief many companies at once</button>
+    </div>
+    <div class="bulk" id="bulk" hidden>
+      <textarea id="bulkText" rows="5" placeholder="One company per line: name, website&#10;Acme, acme.com&#10;Globex, globex.io"></textarea>
+      <div style="display:flex; gap:12px; align-items:center; flex-wrap:wrap">
+        <button type="button" id="bulkGo">Get briefs</button>
+        <label style="display:flex; gap:6px; align-items:center; color:var(--muted); font-size:13px; cursor:pointer">
+          <input type="checkbox" id="bulkRedo"> Redo companies that already have a brief</label>
+      </div>
+      <div class="bulk-list" id="bulkList"></div>
     </div>
     <div id="funding" hidden>
       <input id="round" placeholder="Round, e.g. Series A" aria-label="Funding round">
@@ -200,6 +232,7 @@
         <button data-view="briefs">Briefs <span id="nBriefs"></span></button>
       </div>
       <input id="filter" placeholder="Search saved…" aria-label="Search saved rows">
+      <button class="ghost" id="slack" title="Post a summary of saved leads to Slack">Send summary to Slack</button>
     </div>
     <div class="tablewrap"><table id="table"></table></div>
   </section>
@@ -332,16 +365,39 @@ function draw() {
   const size = SIZES.filter(([n]) => n && n <= c.employees).pop();
   meta.append("·", el("span", "", size ? size[1] + " employees" : "size not known"), "·", el("span", "", c.trigger));
   body.append(meta, el("p", "desc", c.description || "No description found."));
-  const chips = el("div", "chips");
-  chips.append(el("span", "lbl", "Similar clients:"));
+
+  // Facts: similar clients, policies, funding
+  const facts = el("dl", "facts");
+  const fact = (label, value) => { facts.append(el("dt", "", label)); const dd = el("dd"); dd.append(value); facts.append(dd); };
+  const chips = el("div", "chips"); chips.style.marginTop = "0";
   (c.similar_clients || []).forEach(n => chips.append(el("span", "chip", n)));
   if (!(c.similar_clients || []).length) chips.append(el("span", "dash", c.clients_note || "none found"));
-  body.append(chips);
+  fact("Similar clients", chips);
+  const pol = el("div", "policies");
+  (c.policies || []).forEach(p => { const r = el("div", "policy"); r.append(el("b", "", p.policy), el("span", "", p.why)); pol.append(r); });
+  if (!(c.policies || []).length) pol.append(el("span", "dash", c.policies_note || "none picked"));
+  fact("Policy pointers", pol);
+  if (c.funding) fact("Funding", el("span", "", c.funding));
+  if (c.cin) fact("CIN", el("span", "", c.cin));
+  body.append(facts);
+
   const right = el("div", "right");
-  if (mode === "brief") right.append(el("span", "pill ok", "✓ Saved to Briefs"));
+  if (c.priority) {
+    const pr = el("span", "prio " + c.priority, c.priority + " priority");
+    pr.title = (c.priority_why || []).join(", ") || "No strong signals";
+    right.append(pr);
+  }
+  if (mode === "brief") right.append(el("span", "pill ok", "✓ Saved"));
   const editBtn = el("button", "link", "Edit"); right.append(editBtn);
   head.append(badge(c.name), body, right);
   card.append(head);
+  const flags = el("div", "flags");
+  if (c.is_client) flags.append(el("div", "flag warn", `${c.is_client} is already our client.`));
+  const al = c.already || {};
+  if (mode === "contacts" && al.contacts) flags.append(el("div", "flag", `Already in Contacts: ${al.contacts} people saved earlier. Saving again replaces them (follow-up statuses are kept).`));
+  if (al.brief_date) flags.append(el("div", "flag", mode === "brief"
+    ? `Replaced the brief saved on ${al.brief_date}.` : `A brief was saved on ${al.brief_date}.`));
+  if (flags.childNodes.length) card.append(flags);
 
   // Edit form (hidden until "Edit")
   const edit = el("div", "edit");
@@ -416,8 +472,21 @@ function peopleSection() {
     list.append(row);
   };
   (c.suggestions || []).forEach(p => addRow(p, Boolean(p.role && !p.note)));
+  (c.directors || []).forEach(p => addRow(p, false));
   extra.forEach(p => addRow(p, true));
   sec.append(list);
+
+  // Directors from the company registry (EazyReach, by CIN)
+  const dirRow = el("div", "actions"); dirRow.style.marginTop = "10px";
+  const cinInput = el("input"); cinInput.value = c.cin || ""; cinInput.placeholder = "CIN, e.g. U72900KA2015PTC082988";
+  cinInput.style.maxWidth = "300px"; cinInput.style.padding = "7px 10px";
+  const dirBtn = el("button", "ghost", (c.directors || []).length ? "Find directors again" : "Find directors");
+  dirBtn.style.padding = "7px 12px";
+  dirBtn.onclick = () => busy(dirBtn, "Looking up…", async () => {
+    const r = await api("/api/directors", {id: c.id, cin: cinInput.value});
+    if (r) { company = r; draw(); toast(`Found ${r.directors.length} director(s).`); }
+  });
+  dirRow.append(cinInput, dirBtn, el("span", "hint", c.cin ? "CIN found on the website. Uses EazyReach credits." : "Uses EazyReach credits. Works for Indian companies."));
 
   // Add people by hand: one per line
   const addLink = el("button", "link", "+ Add someone the search missed");
@@ -446,7 +515,7 @@ function peopleSection() {
     draw();
     if (s) { toast(`Saved ${s.saved} contact(s) for ${c.name}.`); await load("prospects", c.name); setView("prospects"); }
   });
-  sec.append(addLink, add, actions);
+  sec.append(dirRow, addLink, add, actions);
   update();
   return sec;
 }
@@ -494,14 +563,19 @@ function setView(v) {
 document.querySelectorAll(".seg button").forEach(b => b.onclick = () => setView(b.dataset.view));
 $("filter").oninput = renderTable;
 
+const STATUSES = ["", "Contacted", "Replied", "Meeting", "Not interested", "Won"];
+
+function prioBadge(p) { return p ? el("span", "prio " + p, p) : el("span", "dash", "—"); }
+
 function renderTable() {
   const {columns, rows, highlight} = data[view];
   const col = n => columns.indexOf(n);
   const q = $("filter").value.trim().toLowerCase();
   let list = q ? rows.filter(r => r.join(" ").toLowerCase().includes(q)) : rows;
   const t = $("table"); t.replaceChildren();
-  const heads = view === "briefs" ? ["Company", "Brief", "Similar clients", "Size", "Saved"]
-                                  : ["Company", "Person", "Email", "Phone", "Size", "Similar clients"];
+  const heads = view === "briefs"
+    ? ["Company", "Priority", "Brief", "Policy pointers", "Similar clients", "Funding", "Saved"]
+    : ["Company", "Priority", "Person", "Email", "Phone", "Follow-up"];
   const hr = t.createTHead().insertRow(); heads.forEach(h => hr.append(el("th", "", h)));
   const tb = t.createTBody();
   if (!list.length) {
@@ -521,26 +595,103 @@ function renderTable() {
     if (first) tr.className = "first";
     if (highlight === name) tr.classList.add("fresh");
     const cell = () => tr.insertCell();
+    const companyCell = sub => {
+      const a = cell();
+      if (!first && view === "prospects") return;
+      const wrap = el("div", "co-link"); wrap.title = "Open this company";
+      wrap.append(el("b", "", name));
+      if (sub) wrap.append(el("small", "", sub));
+      wrap.onclick = () => reopen(name, view === "briefs" ? "brief" : "contacts");
+      a.append(wrap);
+    };
     if (view === "briefs") {
-      const a = cell(); a.append(el("b", "", name));
-      const site = r[col("Website")];
-      if (/^https?:/.test(site)) { const s = el("small"); s.append(linkTo(site.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, ""), site)); a.append(s); }
+      companyCell((r[col("Company size")] || "").replace(" employees", " people"));
+      cell().append(prioBadge(r[col("Priority")]));
       const b = cell(); b.className = "wrap"; b.textContent = r[col("Brief")];
-      const sc = cell(); sc.className = "wrap"; sc.textContent = r[col("Similar clients")] || "—";
-      cell().textContent = r[col("Company size")].replace(" employees", "");
+      const pc = cell(); pc.className = "wrap";
+      const pols = (r[col("Policy pointers")] || "").split(";").map(x => x.trim()).filter(Boolean);
+      if (pols.length) pols.forEach(x => { const [name, ...why] = x.split(":"); const d = el("div", "policy"); d.append(el("b", "", name)); d.title = why.join(":").trim(); pc.append(d); });
+      else pc.append(el("span", "dash", "—"));
+      const sc = cell(); sc.className = "wrap"; sc.style.minWidth = "160px"; sc.textContent = r[col("Similar clients")] || "—";
+      const fd = cell(); fd.className = "wrap"; fd.style.minWidth = "140px"; fd.textContent = r[col("Funding details")] || "—";
       const d = cell(); d.className = "dash"; d.textContent = r[col("Date")];
     } else {
-      const a = cell(); if (first) { a.append(el("b", "", name)); a.append(el("small", "", r[col("Recent trigger")])); }
+      companyCell(r[col("Recent trigger")]);
+      const pr = cell(); if (first) pr.append(prioBadge(r[col("Priority")]));
       const p = cell(); p.append(el("b", "", r[col("POC name")]), el("small", "", r[col("Designation")]));
-      const em = r[col("Email")] || "";
-      const e = cell(); if (em.includes("@")) e.append(copyable(em)); else e.append(el("span", "dash", "—"));
+      const em = (r[col("Email")] || "").replace(/\s*\(unconfirmed\)$/i, "");
+      const e = cell();
+      if (em.includes("@")) {
+        e.append(copyable(em));
+        const chk = r[col("Email check")];
+        if (chk) e.append(el("small", "", chk === "Safe to send" ? "✓ safe to send" : chk.toLowerCase()));
+      } else e.append(el("span", "dash", "—"));
       const ph = r[col("Contact number")] || "";
       const f = cell(); if (found(ph)) f.append(copyable(ph)); else f.append(el("span", "dash", "—"));
-      cell().textContent = first ? (r[col("Company size")] || "").replace(" employees", "") : "";
-      const s = cell(); s.className = "wrap dash"; s.style.minWidth = "160px"; s.textContent = first ? r[col("Similar clients")] : "";
+      const st = cell();
+      const sel = el("select", "status");
+      STATUSES.forEach(v => { const o = el("option", "", v || "Not contacted"); o.value = v; sel.append(o); });
+      sel.value = r[col("Status")] || "";
+      sel.onchange = async () => {
+        const ok = await api("/api/status", {company: name, person: r[col("POC name")], status: sel.value});
+        if (ok) { r[col("Status")] = sel.value; toast(`${r[col("POC name")]}: ${sel.options[sel.selectedIndex].text}`); }
+        else sel.value = r[col("Status")] || "";
+      };
+      st.append(sel);
     }
   });
 }
+
+async function reopen(name, as) {
+  const c = await api("/api/company/open", {name});
+  if (!c) return;
+  company = c; mode = as; extra = [];
+  $("name").value = c.name; $("website").value = c.website;
+  draw();
+  $("result").scrollIntoView({behavior: "smooth", block: "start"});
+}
+
+/* ---------- many briefs at once ---------- */
+$("bulkToggle").onclick = () => { $("bulk").hidden = !$("bulk").hidden; if (!$("bulk").hidden) $("bulkText").focus(); };
+$("bulkGo").onclick = () => busy($("bulkGo"), "Working…", async () => {
+  const lines = $("bulkText").value.split("\n").map(l => l.trim()).filter(Boolean);
+  if (!lines.length) return toast("Add one company per line: name, website", "error");
+  if (lines.length > 50) return toast("Up to 50 companies at a time.", "error");
+  const out = $("bulkList"); out.replaceChildren();
+  const rows = lines.map(line => {
+    const parts = line.split(/\s*[,\t|]\s*/);
+    const website = parts.find(p => /\.[a-z]{2,}/i.test(p) && !/\s/.test(p)) || "";
+    const name = parts.filter(p => p !== website).join(" ").trim();
+    const d = el("div"); d.append(el("span", "pill none", "waiting"), el("span", "", name || line));
+    out.append(d);
+    return {name, website, d};
+  });
+  let done = 0, skipped = 0, failed = 0;
+  for (const r of rows) {
+    const set = (cls, text) => r.d.firstChild.replaceWith(el("span", "pill " + cls, text));
+    if (!r.name || !r.website) { set("warn", "needs name and website"); failed++; continue; }
+    const plainName = t => t.toLowerCase().replace(/[^a-z0-9]/g, "");
+    const known = data.briefs.rows.some(b => plainName(b[0]) === plainName(r.name));
+    if (known && !$("bulkRedo").checked) { set("none", "already had a brief"); skipped++; continue; }
+    set("plain", "working…");
+    const c = await api("/api/company", {name: r.name, website: r.website, funded: false, round: "", source: ""});
+    if (!c) { set("warn", "failed"); failed++; continue; }
+    if (c.already && c.already.brief_date && !$("bulkRedo").checked) { set("none", "already had a brief"); skipped++; continue; }
+    const saved = await api("/api/brief/save", {id: c.id});
+    if (!saved) { set("warn", "not saved"); failed++; continue; }
+    set("ok", "✓ " + (c.priority || "saved"));
+    r.d.append(el("span", "dash", (c.policies || []).map(p => p.policy).join(", ")));
+    done++;
+  }
+  toast(`Briefs: ${done} saved, ${skipped} skipped, ${failed} failed.`);
+  await load("briefs"); setView("briefs");
+});
+
+/* ---------- Slack ---------- */
+$("slack").onclick = () => busy($("slack"), "Sending…", async () => {
+  const r = await api("/api/slack/summary", {});
+  if (r) toast("Summary sent to Slack.");
+});
 
 /* ---------- inbox (companies queued in the sheet) ---------- */
 async function loadInbox() {

@@ -6,6 +6,7 @@ from unittest import mock
 
 import auth
 import clients
+import insights
 import poc
 import inbox
 import research
@@ -17,6 +18,7 @@ import store
 
 
 REAL_SIMILAR = clients.similar_clients
+REAL_POLICIES = insights.policy_pointers
 
 
 class AppTest(unittest.TestCase):
@@ -40,6 +42,13 @@ class AppTest(unittest.TestCase):
         match = mock.patch.object(clients, "similar_clients", return_value=["Alpha", "Beta"])
         match.start()
         self.addCleanup(match.stop)
+        policies = mock.patch.object(insights, "policy_pointers", return_value=[
+            {"policy": "Cyber", "why": "holds customer data"}, {"policy": "Fire", "why": "stock"}])
+        policies.start()
+        self.addCleanup(policies.stop)
+        checks = mock.patch.object(services, "check_email", return_value="Safe to send")
+        checks.start()
+        self.addCleanup(checks.stop)
         people = mock.patch.object(research, "find_people", return_value=found)
         people.start()
         self.addCleanup(people.stop)
@@ -129,6 +138,91 @@ class AppTest(unittest.TestCase):
         self.assertEqual(rows[0][5], "d")  # the description
         self.assertEqual(rows[0][6], "Alpha, Beta")  # similar clients
         self.assertEqual(store.read_sheet(), [])  # nothing went to the contacts tab
+
+    def test_policy_pointers_only_use_our_policies(self):
+        answer = json.dumps([{"policy": "cyber", "why": "Stores card data"},
+                             {"policy": "Pet Insurance", "why": "made up"},
+                             {"policy": "Directors and Officers", "why": "New board after funding"},
+                             {"policy": "Cyber", "why": "duplicate"}])
+        with mock.patch.object(research, "generate", return_value=answer):
+            picked = REAL_POLICIES({"name": "Acme", "description": "Payments app", "trigger": "Funding"})
+        self.assertEqual([p["policy"] for p in picked], ["Cyber", "Directors and Officers"])
+        self.assertEqual(insights.policies_text(picked),
+                         "Cyber: Stores card data; Directors and Officers: New board after funding")
+
+    def test_priority(self):
+        high = insights.priority({"trigger": "Funding, Series A", "employees": 40,
+                                  "similar_clients": ["A", "B"], "policies": [1, 2, 3]})
+        low = insights.priority({"trigger": "No recent funding", "employees": None})
+        self.assertEqual(high[0], "High")
+        self.assertIn("raised funding recently", high[1])
+        self.assertEqual(low[0], "Low")
+
+    def test_brief_has_policies_priority_and_known_flags(self):
+        first = server.add_company({"name": "Acme", "website": "acme.com"})
+        self.assertEqual(first["already"], {"contacts": 0, "brief_date": ""})
+        server.save_brief({"id": first["id"]})
+        row = store.read_briefs()[0]
+        col = store.BRIEF_COLUMNS.index
+        self.assertEqual(row[col("Policy pointers")], "Cyber: holds customer data; Fire: stock")
+        self.assertIn(row[col("Priority")], ("High", "Medium", "Low"))
+        again = server.add_company({"name": "ACME", "website": "acme.com"})
+        self.assertTrue(again["already"]["brief_date"])
+
+    def test_status_is_kept_when_contacts_are_saved_again(self):
+        company = self.add()
+        server.get_contacts({"id": company["id"], "pocs": company["suggestions"]})
+        server.save_to_sheet({"id": company["id"]})
+        server.set_status({"company": "Acme", "person": "Found Person", "status": "Replied"})
+        server.save_to_sheet({"id": company["id"]})
+        row = store.read_sheet()[0]
+        col = store.SHEET_COLUMNS.index
+        self.assertEqual((row[col("Status")], row[col("Email check")]), ("Replied", "Safe to send"))
+        with self.assertRaises(server.UserError):
+            server.set_status({"company": "Acme", "person": "Found Person", "status": "Bogus"})
+
+    def test_directors_by_cin(self):
+        company = self.add()
+        with self.assertRaises(server.UserError):
+            server.find_directors({"id": company["id"], "cin": "not-a-cin"})
+        directors = [{"name": "ASHA RAO", "din": "00012345", "designation": "Director"}]
+        with mock.patch.object(services, "find_directors", return_value=directors):
+            result = server.find_directors({"id": company["id"], "cin": "u72900ka2015ptc082988"})
+        person = result["directors"][0]
+        self.assertEqual((person["name"], person["din"]), ("ASHA RAO", "00012345"))
+        with mock.patch.object(services, "find_director_contact",
+                               return_value={"email": "asha@acme.com", "status": "Found", "phone": "+91"}) as look:
+            out = server.get_contacts({"id": company["id"], "pocs": [person]})
+        look.assert_called_once_with("00012345")
+        self.assertEqual(out["contacts"][0]["email"], "asha@acme.com")
+
+    def test_eazyreach_director_parsing(self):
+        settings = {"EAZYREACH_CLIENT_ID": "id", "EAZYREACH_CLIENT_SECRET": "s"}
+        services._token.update(value="", expires=0)
+        sent = []
+
+        def fake_post(path, body, token=None):
+            sent.append((path, body))
+            if path.endswith("createAuthToken/"):
+                return {"authToken": "t"}
+            if path.endswith("cin-directors"):
+                return {"directors": [{"din": "00012345", "name": "ASHA RAO", "designation": "Director"},
+                                      {"din": "", "name": "No Din"}]}
+            if path.endswith("din-emails"):
+                return {"emails": ["asha@acme.com"]}
+            return {"phones": ["+919900011122"]}
+
+        with mock.patch.object(research, "setting", settings.get), \
+                mock.patch.object(services, "_post", fake_post):
+            self.assertEqual(services.find_directors("U72900KA2015PTC082988"),
+                             [{"name": "Asha Rao", "din": "00012345", "designation": "Director"}])
+            contact = services.find_director_contact("00012345")
+        self.assertEqual(contact, {"email": "asha@acme.com", "status": "Found", "phone": "+919900011122"})
+        self.assertIn(("/b2b/din-emails", {"din_number": 12345}), sent)  # leading zeros dropped
+
+    def test_cin_on_website(self):
+        self.assertEqual(research.find_cin("CIN: u72900ka2015ptc082988 | Office"), "U72900KA2015PTC082988")
+        self.assertEqual(research.find_cin("nothing"), "")
 
     def test_role_rules(self):
         roles = ["Founder", "Co-founder", "CEO", "Finance Manager"]

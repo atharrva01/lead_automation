@@ -43,6 +43,21 @@ def _pool(company_name):
             for sector, names in (data.get("sectors") or {}).items()}
 
 
+def is_client(company_name):
+    """Our client's name if this company is one of our clients, else ""."""
+    try:
+        data = json.loads(_clients_file().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ""
+    target = _plain(company_name)
+    aliases = data.get("aliases") or {}
+    for names in (data.get("sectors") or {}).values():
+        for name in names:
+            if target in {_plain(n) for n in [name, *aliases.get(name, [])]}:
+                return name
+    return ""
+
+
 def similar_clients(company):
     """Up to four client names, most similar first. Empty if nothing is close."""
     pool = _pool(company["name"])

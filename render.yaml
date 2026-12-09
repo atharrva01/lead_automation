@@ -26,6 +26,11 @@ services:
         sync: false
       - key: GOOGLE_SHEET_ID
         sync: false
+      # Optional: email checks before saving, and the "Send summary to Slack" button.
+      - key: DEBOUNCE_API_KEY
+        sync: false
+      - key: SLACK_WEBHOOK_URL
+        sync: false
       # Upload these two as Secret Files (Environment → Secret Files) with these names.
       - key: GOOGLE_SERVICE_ACCOUNT_FILE
         value: /etc/secrets/service-account.json

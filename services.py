@@ -1,10 +1,12 @@
 """Contact lookup with the EazyReach API: work emails and phone numbers from a LinkedIn
-profile link. Docs: https://docs.eazyreach.app/eazyreach/llms.txt"""
+profile link, and company directors from the CIN. Email checks with DeBounce.
+Docs: https://docs.eazyreach.app/eazyreach/llms.txt and https://developers.debounce.io"""
 
 import json
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 import research
@@ -60,9 +62,9 @@ def _auth_token(renew=False):
         return _token["value"]
 
 
-def _lookup(path, linkedin):
-    """Returns the response, or None if EazyReach has no profile for the link."""
-    body = {"linkedinUrl": linkedin}
+def _lookup(path, linkedin=None, body=None):
+    """Returns the response, or None if EazyReach has nothing for it."""
+    body = body if body is not None else {"linkedinUrl": linkedin}
     for attempt in (1, 2):
         try:
             return _post(path, body, _auth_token(renew=attempt == 2))
@@ -71,11 +73,12 @@ def _lookup(path, linkedin):
                 continue  # token expired early; get a new one and try once more
             if error.code == 404:
                 return None
-            reasons = {400: "EazyReach did not accept this LinkedIn link.",
+            reasons = {400: "EazyReach did not accept this lookup (check the link or CIN).",
                        401: "EazyReach refused the login token.",
                        402: "Your EazyReach balance is too low. Add credits and try again.",
                        403: "This EazyReach plan does not allow API lookups.",
-                       429: "EazyReach rate limit reached. Wait a minute."}
+                       429: "EazyReach rate limit reached. Wait a minute.",
+                       503: "EazyReach lookup is unavailable right now (not charged). Try later."}
             raise ContactError(reasons.get(error.code, f"EazyReach returned error {error.code}."))
 
 
@@ -96,3 +99,57 @@ def find_contact(person, website=None):
     emails = _lookup("/b2b/linkedin-emails", link)
     phones = _lookup("/b2b/linkedin-phones", link)
     return read_contact(emails, phones)
+
+
+def find_directors(cin):
+    """Directors listed for an Indian company's CIN: [{"name", "din", "designation"}].
+    Charged at EazyReach's CIN rate only when directors are found."""
+    data = _lookup("/b2b/cin-directors", body={"cin": cin}) or {}
+    directors = []
+    for d in data.get("directors") or []:
+        din = str(d.get("din") or "").strip()
+        if din.isdigit() and d.get("name"):
+            directors.append({"name": str(d["name"]).title(), "din": din,
+                              "designation": d.get("designation") or "Director"})
+    return directors
+
+
+def find_director_contact(din):
+    """Email and phone for a director's DIN. EazyReach wants the DIN as a number."""
+    body = {"din_number": int(din)}
+    emails = (_lookup("/b2b/din-emails", body=body) or {}).get("emails") or []
+    phones = (_lookup("/b2b/din-phones", body=body) or {}).get("phones") or []
+    emails = [e for e in emails if isinstance(e, str) and "@" in e]
+    phones = [p if isinstance(p, str) else str((p or {}).get("phone") or "") for p in phones]
+    phones = [p for p in phones if p]
+    return {"email": emails[0] if emails else "Not found",
+            "status": "Found" if emails else "Not found",
+            "phone": ", ".join(phones[:2]) or "Not found"}
+
+
+DEBOUNCE = "https://api.debounce.io/v1/?"
+
+
+def check_email(email):
+    """DeBounce's verdict on an email: "Safe to send", "Risky", "Invalid" or "Unknown".
+    Empty when no DeBounce key is set, so the column simply stays blank."""
+    key = research.setting("DEBOUNCE_API_KEY")
+    if not key or "@" not in str(email):
+        return ""
+    url = DEBOUNCE + urllib.parse.urlencode({"api": key, "email": email})
+    request = urllib.request.Request(url, headers={"Accept": "application/json",
+                                                   "User-Agent": "LeadDesk/1.0"})
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            data = json.load(response)
+    except urllib.error.HTTPError as error:
+        if error.code in (401, 403):
+            raise ContactError("DeBounce did not accept the key.")
+        if error.code == 402:
+            raise ContactError("DeBounce credits are used up.")
+        return "Unknown"
+    except (OSError, ValueError):
+        return "Unknown"
+    result = str(((data or {}).get("debounce") or {}).get("result") or "").strip()
+    return {"safe to send": "Safe to send", "invalid": "Invalid",
+            "risky": "Risky"}.get(result.lower(), "Unknown")

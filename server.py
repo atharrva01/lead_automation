@@ -6,6 +6,7 @@ listens on all addresses, on the PORT the host gives, and asks for the password.
 import json
 import os
 import re
+import urllib.request
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -15,6 +16,7 @@ from urllib.parse import parse_qs, urlparse
 import auth
 import clients
 import inbox
+import insights
 import research
 import rules
 import services
@@ -70,13 +72,34 @@ def _get_company(data):
 
 
 def _match_clients(company):
-    """Similar existing clients. A failure here never blocks the rest of the research."""
+    """Similar existing clients and the policies that fit. A failure here never blocks
+    the rest of the research."""
     try:
         company["similar_clients"] = clients.similar_clients(company)
         company["clients_note"] = "" if company["similar_clients"] else "No close match in your client list."
     except research.ResearchError as error:
         company["similar_clients"] = []
         company["clients_note"] = f"Could not match clients: {error}"
+    try:
+        company["policies"] = insights.policy_pointers(company)
+        company["policies_note"] = ""
+    except research.ResearchError as error:
+        company["policies"] = []
+        company["policies_note"] = f"Could not pick policies: {error}"
+    _rank(company)
+
+
+def _rank(company):
+    company["priority"], company["priority_why"] = insights.priority(company)
+
+
+def _check_known(company):
+    """Flag a company we already work with or already hold rows for."""
+    company["is_client"] = clients.is_client(company["name"])
+    try:
+        company["already"] = store.already_have(company["name"])
+    except sheets.SheetError:
+        company["already"] = {"contacts": 0, "brief_date": ""}
 
 
 def _suggest(company):
@@ -99,7 +122,9 @@ def add_company(data):
     company = {"id": uuid.uuid4().hex, "name": name, "website": website,
                "trigger": trigger, "source": source}
     company.update(research.company_profile(name, website))
+    company["funding"] = insights.funding_details(name, source)
     _match_clients(company)
+    _check_known(company)
     _suggest(company)
     store.save_company(company)
     return company
@@ -124,6 +149,7 @@ def update_profile(data):
     if employees != company["employees"] or linkedin_changed:
         company["employees"] = employees
         _suggest(company)
+    _rank(company)
     store.save_company(company)
     return company
 
@@ -186,17 +212,22 @@ def get_contacts(data):
         if not isinstance(item, dict):
             raise UserError("A POC entry is not valid.")
         name = _text(item, "name", "POC name", required=True)
-        linkedin = _url(_text(item, "linkedin", "POC LinkedIn"), "POC LinkedIn", "linkedin.com")
-        if not linkedin:
+        din = str(item.get("din") or "").strip()
+        if din and not (din.isdigit() and len(din) <= 8):
+            raise UserError(f"The DIN for {name} is not valid.")
+        linkedin = "" if din else _url(_text(item, "linkedin", "POC LinkedIn"), "POC LinkedIn",
+                                       "linkedin.com")
+        if not linkedin and not din:
             raise UserError(f"Add a LinkedIn link for {name}.")
-        person = {"name": name, "linkedin": linkedin,
+        person = {"name": name, "linkedin": linkedin, "din": din,
                   "designation": _text(item, "designation", "Designation")}
         # Reuse an earlier result so the same person is not paid for twice.
         found = company.setdefault("found", {})
-        cache_key = f"eazyreach|{linkedin}"
+        cache_key = f"din|{din}" if din else f"eazyreach|{linkedin}"
         if cache_key not in found:
             try:
-                found[cache_key] = services.find_contact(person, company["website"])
+                found[cache_key] = (services.find_director_contact(din) if din
+                                    else services.find_contact(person, company["website"]))
             except services.ContactError as error:
                 raise UserError(str(error))
             store.save_company(company)
@@ -215,9 +246,21 @@ def save_to_sheet(data):
     rows = [{**c, "email": c["email"] + " (unconfirmed)"
              if c["status"].startswith("Unconfirmed") else c["email"]}
             for c in company["contacts"]]
+    checks = company.setdefault("email_checks", {})
+    for row in rows:
+        email = row["email"].replace(" (unconfirmed)", "")
+        if "@" in email and email not in checks:
+            try:
+                checks[email] = services.check_email(email)
+            except services.ContactError as error:
+                raise UserError(f"{error} Nothing was saved.")
+        row["email_check"] = checks.get(email, "")
+    store.save_company(company)
     location = store.write_rows(company["name"], company["trigger"], rows,
                                 rules.size_label(company["employees"]),
-                                ", ".join(company.get("similar_clients") or []))
+                                ", ".join(company.get("similar_clients") or []),
+                                insights.policies_text(company.get("policies") or []),
+                                company.get("priority", ""))
     if company.get("inbox_row"):
         try:
             inbox.mark(company["name"], f"Saved {len(rows)} contact(s), {inbox.today()}",
@@ -237,7 +280,8 @@ def save_brief(data):
     values = [company["name"], company["website"], company["trigger"],
               rules.size_label(company["employees"]), company["linkedin"],
               company["description"], ", ".join(company.get("similar_clients") or []),
-              inbox.today()]
+              inbox.today(), insights.policies_text(company.get("policies") or []),
+              company.get("funding", ""), company.get("priority", "")]
     location = store.write_brief(values)
     if company.get("inbox_row"):
         try:
@@ -246,6 +290,83 @@ def save_brief(data):
             pass  # the brief is saved; a missed status update is not worth an error
     return {"saved": 1, "location": location,
             "tab": store.BRIEFS_TAB if sheets.configured() else ""}
+
+
+def find_directors(data):
+    """Directors from the company's CIN (found on its website, or typed in)."""
+    company = _get_company(data)
+    cin = (_text(data, "cin", "CIN") or company.get("cin") or "").upper().strip()
+    if not research.CIN.fullmatch(cin):
+        raise UserError("Enter the company's 21-character CIN (it is usually in the website footer).")
+    try:
+        directors = services.find_directors(cin)
+    except services.ContactError as error:
+        raise UserError(str(error))
+    company["cin"] = cin
+    company["directors"] = [{"name": d["name"], "designation": d["designation"], "din": d["din"],
+                             "linkedin": "", "role": "Director", "note": "",
+                             "reason": f"Listed director (DIN {d['din']})"} for d in directors]
+    store.save_company(company)
+    if not directors:
+        raise UserError("No directors found for this CIN.")
+    return company
+
+
+def set_status(data):
+    status = _text(data, "status", "Status")
+    try:
+        ok = store.set_status(_text(data, "company", "Company", required=True),
+                              _text(data, "person", "Person", required=True), status)
+    except ValueError:
+        raise UserError("That status is not one of the options.")
+    if not ok:
+        raise UserError("That row is no longer in the sheet. Refresh and try again.")
+    return {"ok": True}
+
+
+def open_company(data):
+    """The most recent research saved here for a company name, to view or continue."""
+    name = _text(data, "name", "Company", required=True).lower()
+    matches = [c for c in store.load_companies().values() if c.get("name", "").lower() == name]
+    if not matches:
+        raise UserError("This company's research is not stored on this server any more "
+                        "(the free host forgets it on restart). Look it up again.")
+    company = matches[-1]
+    _check_known(company)
+    return company
+
+
+def slack_summary(_data):
+    """Post a short summary of the saved leads to Slack."""
+    hook = research.setting("SLACK_WEBHOOK_URL")
+    if not hook.startswith("https://hooks.slack.com/"):
+        raise UserError("Add SLACK_WEBHOOK_URL (a Slack incoming webhook) to the settings first.")
+    rows = store.read_sheet()
+    briefs = store.read_briefs()
+    today = inbox.today()
+    col = store.SHEET_COLUMNS.index
+    companies = {r[0] for r in rows}
+    statuses = {}
+    for r in rows:
+        statuses[r[col("Status")] or "Not contacted"] = statuses.get(r[col("Status")] or "Not contacted", 0) + 1
+    high = sorted({r[0] for r in rows if r[col("Priority")] == "High"} |
+                  {b[0] for b in briefs if b[store.BRIEF_COLUMNS.index("Priority")] == "High"})
+    lines = [f"*Lead Desk summary, {today}*",
+             f"• Contacts: {len(rows)} people at {len(companies)} companies "
+             f"({sum(1 for r in rows if '@' in r[col('Email')])} with email)",
+             f"• Briefs: {len(briefs)} saved, "
+             f"{sum(1 for b in briefs if b[store.BRIEF_COLUMNS.index('Date')] == today)} today",
+             "• Follow-up: " + ", ".join(f"{k} {v}" for k, v in sorted(statuses.items()))]
+    if high:
+        lines.append("• High priority: " + ", ".join(high[:10]))
+    body = json.dumps({"text": "\n".join(lines)}).encode()
+    request = urllib.request.Request(hook, data=body, headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(request, timeout=20):
+            pass
+    except (OSError, ValueError):
+        raise UserError("Slack did not accept the message. Check the webhook link.")
+    return {"sent": True}
 
 
 def inbox_status(_data=None):
@@ -281,6 +402,10 @@ ACTIONS = {
     "/api/contacts": get_contacts,
     "/api/save": save_to_sheet,
     "/api/brief/save": save_brief,
+    "/api/directors": find_directors,
+    "/api/status": set_status,
+    "/api/company/open": open_company,
+    "/api/slack/summary": slack_summary,
     "/api/inbox/next": inbox_next,
 }
 

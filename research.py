@@ -3,6 +3,7 @@
 import ipaddress
 import json
 import os
+import re
 import socket
 import urllib.error
 import urllib.request
@@ -107,7 +108,19 @@ def read_website(url):
         html = raw.decode("utf-8", errors="replace")
     page = _Page()
     page.feed(html)
-    return " ".join(page.text)[:8000], linkedin_company_link(page.links)
+    text = " ".join(page.text)
+    LAST_CIN[url] = find_cin(text)  # footers sit past the 8,000 characters we keep
+    return text[:8000], linkedin_company_link(page.links)
+
+
+# Indian companies print their Corporate Identity Number (CIN), usually in the footer.
+CIN = re.compile(r"\b([LU]\d{5}[A-Z]{2}\d{4}[A-Z]{3}\d{6})\b")
+LAST_CIN = {}
+
+
+def find_cin(text):
+    match = CIN.search(str(text or "").upper())
+    return match.group(1) if match else ""
 
 
 def describe(name, page_text):
@@ -277,9 +290,10 @@ def find_people(linkedin, company_name, roles, employees=None):
 def company_profile(name, website):
     """Fill in what can be found. Problems go in 'warning'; nothing is made up."""
     profile = {"description": "", "linkedin": "", "employees": None,
-               "size_note": "", "warning": ""}
+               "size_note": "", "warning": "", "cin": ""}
     try:
         page_text, profile["linkedin"] = read_website(website)
+        profile["cin"] = LAST_CIN.get(website, "")
         profile["description"] = describe(name, page_text)
     except ResearchError as error:
         profile["warning"] = f"{error} Type the description yourself."

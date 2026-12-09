@@ -33,6 +33,25 @@ flowchart TD
 - **Size-based targeting:** different roles for different company sizes.
 - **Human in the loop:** emails are looked up only for people you tick.
 - **Manual additions:** add anyone the search missed.
+- **Policy pointers:** every company gets up to four BimaKavach policies that fit its
+  business (from Directors and Officers to Marine), each with a one-line reason.
+- **Priority:** High, Medium or Low from recent funding, company size, closeness to our
+  clients and how many policies fit. Hover the badge for the reasons.
+- **Funding details:** amount, round, investors and date, read from the source link.
+- **Already known:** flags companies that are already our clients, already have
+  contacts saved or already have a brief.
+- **Briefs in bulk:** paste up to 50 "name, website" lines; companies that already have a
+  brief are skipped unless you ask to redo them.
+- **Directors:** for Indian companies, the CIN is picked up from the website footer (or
+  typed in) and EazyReach returns the listed directors; their email and phone are looked
+  up by DIN.
+- **Email check:** with a DeBounce key, every email is checked before saving
+  (Safe to send, Risky, Invalid or Unknown).
+- **Follow-up:** a Status column (Contacted, Replied, Meeting, Not interested, Won),
+  set from the table; saving a company again keeps it.
+- **Reopen:** click a company in the table to see its research again.
+- **Slack:** "Send summary to Slack" posts counts, follow-up status and high-priority
+  companies (needs `SLACK_WEBHOOK_URL`).
 - **Two kinds of company:** *Prospect* finds people and their contacts; *Brief only*
   saves a short summary, size, LinkedIn page and similar clients to a separate
   `Briefs` tab, with no people search or contact lookups. The dashboard has a tab for each.
@@ -133,13 +152,13 @@ and open <http://localhost:8000>.
 
 One row per contact, in a tab named `Contacts`:
 
-| Company name | Recent trigger | POC name | Email | Contact number | Designation | Company size | Similar clients |
-|---|---|---|---|---|---|---|---|
+| Company name | Recent trigger | POC name | Email | Contact number | Designation | Company size | Similar clients | Policy pointers | Priority | Email check | Status |
+|---|---|---|---|---|---|---|---|---|---|---|---|
 
 Briefs go to a tab named `Briefs`, one row per company:
 
-| Company name | Website | Recent trigger | Company size | LinkedIn page | Brief | Similar clients | Date |
-|---|---|---|---|---|---|---|---|
+| Company name | Website | Recent trigger | Company size | LinkedIn page | Brief | Similar clients | Date | Policy pointers | Funding details | Priority |
+|---|---|---|---|---|---|---|---|---|---|---|
 
 "Similar clients" lists up to four existing clients that Gemini picks as most like the
 company, chosen only from `private/clients.json` (kept out of git).
@@ -154,6 +173,7 @@ company, chosen only from `private/clients.json` (kept out of git).
 | `rules.py` | Targeting rules and size ranges |
 | `services.py` | EazyReach email and phone lookup |
 | `clients.py` | Similar existing clients |
+| `insights.py` | Policy pointers, funding details, priority |
 | `poc.py` | Deciding who holds a target role |
 | `sheets.py` | Google Sheets reading and writing |
 | `inbox.py` | The New companies queue tab |
