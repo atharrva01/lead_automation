@@ -95,38 +95,29 @@ LOGIN_PAGE = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Lead Desk · Sign in</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
   * { box-sizing:border-box; }
-  body { margin:0; min-height:100vh; display:grid; place-items:center; color:#14102b;
-         font:14.5px/1.5 "Manrope", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-         background:
-           radial-gradient(800px 380px at 10% -5%, rgba(255,214,186,.6), transparent 70%),
-           radial-gradient(800px 420px at 95% 0%, rgba(214,200,255,.6), transparent 70%),
-           linear-gradient(180deg, #fffaf7 0%, #f6f1ff 55%, #e6dbff 100%); }
-  form { width:min(400px, 92vw); background:rgba(255,255,255,.9); border:1px solid #ece7fb; border-radius:22px; padding:32px;
-         box-shadow:0 18px 40px -24px rgba(58,18,184,.35); }
-  .wm { font-weight:800; font-size:18px; color:#3a12b8; margin-bottom:18px; }
-  .wm i { font-weight:400; }
-  .wm small { margin-left:8px; font-size:12px; font-weight:600; color:#7a70a3; }
-  h1 { font-family:"Instrument Serif", Georgia, serif; font-weight:400; font-size:40px; line-height:1.05; margin:0 0 6px; }
-  h1 em { color:#f47b20; }
-  p { color:#7a70a3; margin:0 0 22px; }
+  body { margin:0; min-height:100vh; display:grid; place-items:center; background:#f6f7fb; color:#0f1424;
+         font:14px/1.5 "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  form { width:min(360px, 92vw); background:#fff; border:1px solid #e7e9f0; border-radius:16px; padding:28px;
+         box-shadow:0 1px 3px rgba(15,20,36,.06), 0 12px 32px -12px rgba(15,20,36,.15); }
+  .logo { width:40px; height:40px; border-radius:11px; display:grid; place-items:center; color:#fff; font-weight:700;
+          background:linear-gradient(135deg, #5b3fd6, #8b5cf6); margin-bottom:16px; }
+  h1 { font-size:20px; margin:0 0 4px; letter-spacing:-.01em; }
+  p { color:#5b6478; margin:0 0 20px; }
   label { display:block; font-weight:600; font-size:13px; margin-bottom:6px; }
-  input { width:100%; padding:12px 14px; border:1px solid #ddd5f5; border-radius:12px; font:inherit; background:#fff; }
-  input:focus { outline:none; border-color:#3a12b8; box-shadow:0 0 0 4px rgba(58,18,184,.15); }
-  button { width:100%; margin-top:18px; padding:13px; border:0; border-radius:12px; color:#fff; font:inherit; font-weight:700;
-           background:linear-gradient(180deg, #4a1fd6, #3a12b8); box-shadow:0 10px 22px -12px rgba(58,18,184,.75); cursor:pointer; }
-  button:hover { background:linear-gradient(180deg, #3c16bf, #2b0b92); }
-  .error { color:#b42318; background:#fef0ee; border-radius:10px; padding:9px 12px; margin-bottom:14px; }
+  input { width:100%; padding:10px 12px; border:1px solid #d3d8e3; border-radius:9px; font:inherit; }
+  input:focus { outline:none; border-color:#5b3fd6; box-shadow:0 0 0 4px rgba(91,63,214,.2); }
+  button { width:100%; margin-top:16px; padding:10px; border:0; border-radius:9px; background:#5b3fd6; color:#fff;
+           font:inherit; font-weight:600; cursor:pointer; }
+  button:hover { background:#4a2fc0; }
+  .error { color:#b42318; background:#fef0ee; border-radius:9px; padding:9px 12px; margin-bottom:14px; }
 </style></head>
 <body>
 <form method="post" action="/login">
-  <div class="wm">LEAD<i>DESK</i><small>by BimaKavach</small></div>
-  <h1>Welcome <em>back</em></h1>
-  <p>Sign in to continue prospecting.</p>
+  <div class="logo">LD</div>
+  <h1>Lead Desk</h1>
+  <p>Sign in to continue.</p>
   {error}
   <label for="email">Email</label>
   <input id="email" name="email" type="email" autocomplete="username" required autofocus>

@@ -4,10 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light">
-<title>Lead Desk · BimaKavach</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<title>Lead Desk</title>
 <style>
   :root {
     --bg:#f6f7fb; --card:#fff; --text:#0f1424; --muted:#5b6478; --faint:#9099ab;
@@ -28,7 +25,11 @@
   [hidden] { display:none !important; }
 
   /* Header */
-  .top { background:#fff; border-bottom:1px solid var(--line); }
+  .top { background:rgba(255,255,255,.92); backdrop-filter:blur(8px); border-bottom:1px solid var(--line); position:sticky; top:0; z-index:20; }
+  .counts { display:flex; gap:18px; margin-left:auto; color:var(--muted); font-size:13px; }
+  .counts b { color:var(--text); font-weight:700; margin-right:4px; }
+  #logout { margin-left:16px !important; }
+  #logout button { padding:7px 12px; font-size:13px; }
   .top .in { max-width:1100px; margin:0 auto; padding:12px 24px; display:flex; align-items:center; gap:12px; }
   .brand { display:flex; align-items:center; gap:10px; font-weight:700; font-size:16px; }
   .logo { width:32px; height:32px; border-radius:9px; display:grid; place-items:center; color:#fff;
@@ -40,7 +41,10 @@
   /* Cards */
   .card { background:var(--card); border:1px solid var(--line); border-radius:16px; box-shadow:var(--shadow); }
   .box { padding:22px; }
-  .box h1 { font-size:20px; margin:0 0 4px; letter-spacing:-.01em; }
+  .box h1 { font-size:18px; margin:0 0 2px; letter-spacing:-.01em; }
+  .row input { padding:12px 14px; font-size:15px; }
+  .row button { padding:12px 18px; }
+  .saved-title { font-size:15px; font-weight:700; margin-right:4px; }
   .box > p { color:var(--muted); margin:0 0 16px; }
 
   /* Inputs and buttons */
@@ -174,99 +178,12 @@
   @media (max-width:760px) {
     .row { grid-template-columns:1fr 1fr; }
     .row input { grid-column:span 2; }
+    .counts { display:none; }
     .co-head { flex-wrap:wrap; }
     .co-head .right { margin-left:0; }
     .edit .two, #funding { grid-template-columns:1fr; }
     main, .top .in { padding-left:16px; padding-right:16px; }
   }
-
-  /* ================= BimaKavach look ================= */
-  :root {
-    --text:#14102b; --muted:#7a70a3; --faint:#a9a2c6;
-    --line:#ece7fb; --line-strong:#ddd5f5;
-    --accent:#3a12b8; --accent-2:#7b4dff; --accent-hover:#2b0b92; --accent-soft:#f2edff; --accent-ring:rgba(58,18,184,.18);
-    --orange:#f47b20;
-    --shadow-sm:0 1px 2px rgba(40,20,110,.05);
-    --shadow:0 1px 2px rgba(40,20,110,.04), 0 18px 40px -24px rgba(58,18,184,.28);
-    --serif:"Instrument Serif", "Iowan Old Style", Georgia, serif;
-  }
-  body { font-family:"Manrope", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; font-size:14.5px;
-         background:
-           radial-gradient(900px 420px at 12% -8%, rgba(255,214,186,.55), transparent 70%),
-           radial-gradient(900px 480px at 92% 0%, rgba(214,200,255,.55), transparent 70%),
-           linear-gradient(180deg, #fffaf7 0%, #faf7ff 40%, #f3eeff 100%);
-         min-height:100vh; }
-  ::selection { background:#e6dcff; }
-
-  /* Floating nav */
-  .top { background:none; border:0; position:sticky; top:0; z-index:30; padding:16px 24px 0; }
-  .top .in { max-width:1180px; padding:10px 12px 10px 20px; background:rgba(255,255,255,.72); backdrop-filter:blur(14px);
-             border:1px solid rgba(225,216,248,.9); border-radius:18px; box-shadow:0 6px 24px -14px rgba(58,18,184,.25); }
-  .wordmark { font-weight:800; font-size:19px; letter-spacing:-.01em; color:var(--accent); display:flex; align-items:baseline; gap:2px; }
-  .wordmark i { font-weight:400; font-style:italic; }
-  .wordmark small { margin-left:10px; font-size:12px; font-weight:600; color:var(--muted); letter-spacing:0; }
-  .navlinks { display:flex; align-items:center; gap:4px; margin-left:22px; background:#fff; border-radius:12px; padding:4px 6px; }
-  .navlinks a { color:var(--text); font-weight:500; padding:6px 10px; border-radius:8px; }
-  .navlinks a:hover { background:var(--accent-soft); text-decoration:none; }
-  .navlinks .dot { width:12px; height:6px; color:var(--accent-2); }
-  #logout button, .pill-btn { background:var(--accent-soft); color:var(--accent); border:1px solid #e4dcff; font-weight:600; }
-  #logout button:hover { background:#e9e1ff; }
-
-  /* Hero */
-  .hero { text-align:center; padding:54px 16px 30px; }
-  .hero h1 { font-family:var(--serif); font-weight:400; font-size:clamp(40px, 6.2vw, 76px); line-height:1.02;
-             letter-spacing:-.01em; margin:0 auto; max-width:1000px; color:#0f0b24; }
-  .hero h1 em { color:var(--orange); font-style:italic; }
-  .hero p { color:var(--muted); font-size:clamp(15px, 1.6vw, 19px); max-width:680px; margin:16px auto 0; line-height:1.55; }
-  main { max-width:1180px; padding-top:0; }
-
-  /* Cards */
-  .card { border:1px solid var(--line); border-radius:22px; box-shadow:var(--shadow); background:rgba(255,255,255,.92); }
-  .box { padding:22px; }
-  .box > h1, .box > p { display:none; }
-  input:not([type=checkbox]), textarea, select { border-color:var(--line-strong); border-radius:12px; background:#fff; }
-  .row input { padding:13px 14px; font-size:15px; }
-  button { border-radius:12px; font-weight:700; }
-  button:not(.ghost):not(.link):not(.icon) { background:linear-gradient(180deg, #4a1fd6, var(--accent)); box-shadow:0 10px 22px -12px rgba(58,18,184,.75); }
-  button:not(.ghost):not(.link):not(.icon):hover:not(:disabled) { background:linear-gradient(180deg, #3c16bf, var(--accent-hover)); }
-  .row button { padding:13px 18px; font-size:15px; }
-  button.ghost { background:var(--accent-soft); color:var(--accent); border-color:#e4dcff; }
-  button.ghost:hover:not(:disabled) { background:#e9e1ff; }
-  .seg button, .toast button, .stepper button { box-shadow:none !important; }
-  .seg button { background:none !important; }
-  .seg button.on { background:#fff !important; }
-  .seg { background:#f1ecff; }
-
-  /* Result card */
-  .co-head h2 { font-family:var(--serif); font-weight:400; font-size:34px; line-height:1.05; letter-spacing:-.01em; }
-  .co-head .badge { border-radius:14px; width:48px; height:48px; font-size:18px; }
-  .facts dt { color:var(--muted); font-weight:600; }
-  .chip { border-color:#e2daf8; background:#fbf9ff; }
-  .policy b { color:var(--accent); }
-  .flag { background:var(--accent-soft); color:var(--accent); font-weight:600; }
-  .flag.warn { background:#fff1e6; color:#b45309; }
-  .section h3 { color:var(--accent); letter-spacing:.08em; }
-  .person { border-radius:14px; background:#fff; }
-  .person:has(input:checked) { border-color:#cbbcff; background:#f7f3ff; }
-
-  /* Saved */
-  .section-title { font-family:var(--serif); font-weight:400; font-size:40px; letter-spacing:-.01em; margin:44px 4px 14px; color:#0f0b24; }
-  .section-title em { color:var(--orange); }
-  .saved { margin-top:0; }
-  th { background:#faf8ff; color:var(--muted); }
-  tbody tr:hover td { background:#fbf9ff; }
-
-  /* Purple band */
-  .band { margin-top:56px; padding:56px 16px 64px; text-align:center; color:#fff;
-          background:
-            radial-gradient(700px 260px at 50% 0%, rgba(255,255,255,.18), transparent 70%),
-            linear-gradient(180deg, #8d6bff 0%, #5a2ee8 45%, #3a12b8 100%); }
-  .band p { font-family:var(--serif); font-size:clamp(28px, 4vw, 46px); margin:0; line-height:1.15; }
-  .band em { font-style:italic; font-size:1.35em; }
-  .band small { display:block; margin-top:10px; font-family:"Manrope", sans-serif; font-size:14px; opacity:.85; }
-
-  .toast { background:#1b1140; }
-  @media (max-width:760px) { .navlinks { display:none; } .top { padding:10px 12px 0; } }
 </style>
 </head>
 <body>
@@ -279,22 +196,13 @@
 
 <header class="top">
   <div class="in">
-    <div class="wordmark"><span>LEAD</span><i>DESK</i><small>by BimaKavach</small></div>
-    <nav class="navlinks" aria-label="Sections">
-      <a href="#add">Look up</a>
-      <svg class="dot" viewBox="0 0 12 6"><path d="M0 3h3M9 3h3" stroke="currentColor"/><path d="M6 0l3 3-3 3-3-3z" fill="currentColor"/></svg>
-      <a href="#saved" data-go="prospects">Contacts</a>
-      <svg class="dot" viewBox="0 0 12 6"><path d="M0 3h3M9 3h3" stroke="currentColor"/><path d="M6 0l3 3-3 3-3-3z" fill="currentColor"/></svg>
-      <a href="#saved" data-go="briefs">Briefs</a>
-    </nav>
+    <div class="brand"><span class="logo"><svg class="i"><use href="#i-spark"/></svg></span>Lead Desk</div>
+    <div class="counts" aria-label="Saved so far">
+      <span id="cCompanies"></span><span id="cContacts"></span><span id="cBriefs"></span>
+    </div>
     <form method="post" action="/logout" id="logout" hidden><button class="ghost">Sign out</button></form>
   </div>
 </header>
-
-<section class="hero">
-  <h1>Prospecting For <em>India's Most Ambitious</em></h1>
-  <p>Research any company in seconds: a short brief, the policies that fit, similar clients, and the right people to call.</p>
-</section>
 
 <main>
   <form class="card box" id="add">
@@ -328,9 +236,9 @@
 
   <div id="result"></div>
 
-  <h2 class="section-title" id="saved">Saved <em>leads</em></h2>
   <section class="card saved">
     <div class="saved-head">
+      <span class="saved-title">Saved</span>
       <div class="seg" role="tablist">
         <button class="on" data-view="prospects">Contacts <span id="nProspects"></span></button>
         <button data-view="briefs">Briefs <span id="nBriefs"></span></button>
@@ -341,11 +249,6 @@
     <div class="tablewrap"><table id="table"></table></div>
   </section>
 </main>
-
-<section class="band">
-  <p>Tracking <em id="bandCompanies">0</em> companies</p>
-  <small id="bandSub">for BimaKavach's business insurance prospecting</small>
-</section>
 
 <div class="toasts" id="toasts" aria-live="polite"></div>
 
@@ -715,7 +618,11 @@ async function load(which, highlight) {
   $(which === "briefs" ? "nBriefs" : "nProspects").textContent =
     "(" + new Set(r.rows.map(x => x[0])).size + ")";
   if (view === which) renderTable();
-  updateBand();
+  const names = new Set([...data.prospects.rows, ...data.briefs.rows].map(x => String(x[0]).toLowerCase()));
+  const count = (id, n, word) => { const b = el("b", "", n); $(id).replaceChildren(b, word + (n === 1 ? "" : "s")); };
+  count("cCompanies", names.size, "company".replace(/y$/, names.size === 1 ? "y" : "ie"));
+  count("cContacts", data.prospects.rows.length, "contact");
+  count("cBriefs", data.briefs.rows.length, "brief");
 }
 
 function setView(v) {
@@ -724,14 +631,6 @@ function setView(v) {
   renderTable();
 }
 document.querySelectorAll(".seg button").forEach(b => b.onclick = () => setView(b.dataset.view));
-document.querySelectorAll(".navlinks [data-go]").forEach(a => a.addEventListener("click", () => setView(a.dataset.go)));
-
-function updateBand() {
-  const names = new Set([...data.prospects.rows, ...data.briefs.rows].map(r => String(r[0]).toLowerCase()));
-  $("bandCompanies").textContent = names.size;
-  const people = data.prospects.rows.length;
-  $("bandSub").textContent = `${people} contact${people === 1 ? "" : "s"} and ${data.briefs.rows.length} brief${data.briefs.rows.length === 1 ? "" : "s"} saved for BimaKavach's prospecting`;
-}
 $("filter").oninput = renderTable;
 
 const STATUSES = ["", "Contacted", "Replied", "Meeting", "Not interested", "Won"];
