@@ -10,8 +10,10 @@ from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urlparse
 
-# Tried in order; the next one is used if a model is busy or over its limit.
-MODELS = ["gemini-flash-latest", "gemini-flash-lite-latest", "gemini-2.5-flash"]
+# Tried in order. Lite answers in about a second; in December 2026 the bigger
+# "gemini-flash-latest" often hung until the timeout, so it is only the backup.
+MODELS = ["gemini-flash-lite-latest", "gemini-flash-latest"]
+GEMINI_TIMEOUT = 20
 ENV_FILE = Path(__file__).parent / ".env"
 
 
@@ -152,7 +154,7 @@ def _ask(model, body, key):
         data=body,
         headers={"Content-Type": "application/json", "x-goog-api-key": key},
     )
-    with urllib.request.urlopen(request, timeout=45) as response:
+    with urllib.request.urlopen(request, timeout=GEMINI_TIMEOUT) as response:
         result = json.load(response)
     parts = result["candidates"][0]["content"]["parts"]
     text = "".join(p.get("text", "") for p in parts if not p.get("thought")).strip()
