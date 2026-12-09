@@ -1,4 +1,5 @@
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -251,6 +252,48 @@ class AppTest(unittest.TestCase):
             known = server.check_company({"name": "WROGN PRIVATE LIMITED", "website": ""})
         self.assertEqual(known["client"], {"name": "Wrogn", "sector": "Retail"})
         self.assertIsNone(known["company"])
+
+    def test_same_company_under_another_name_is_found_by_website(self):
+        first = server.add_company({"name": "Happi Planet", "website": "https://www.happi-planet.com/"})
+        server.save_brief({"id": first["id"]})
+        store.DATA_DIR.joinpath("companies.json").unlink()  # forget the research, as after a restart
+        known = server.check_company({"name": "HappiPlanet Pvt Ltd", "website": "happi-planet.com"})
+        self.assertTrue(known["known"])
+        self.assertEqual(known["company"]["name"], "Happi Planet")
+        other = server.check_company({"name": "Different Co", "website": "different.com"})
+        self.assertFalse(other["known"])
+
+    def test_research_survives_a_restart_through_the_sheet(self):
+        tab = [list(store.RESEARCH_COLUMNS)]  # a stand-in for the hidden sheet tab
+        fakes = {
+            "configured": lambda: True,
+            "read_tab": lambda name, columns: [list(r) + [""] * (len(columns) - len(r)) for r in tab],
+            "hide_tab": lambda name: None,
+            "put_row": lambda name, row, values: tab.__setitem__(row, list(values)),
+            "append_rows": lambda name, rows: tab.extend(list(r) for r in rows),
+            "read_rows": lambda *a, **k: [],
+        }
+        patches = [mock.patch.object(sheets, k, v) for k, v in fakes.items()]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+        hydrated = mock.patch.object(store, "_hydrated", True)
+        hydrated.start()
+        self.addCleanup(hydrated.stop)
+        company = server.add_company({"name": "Acme", "website": "acme.com"})
+        store.flush()
+        company["description"] = "changed"
+        store.save_company(company)
+        store.flush()
+        self.assertEqual(len(tab), 2)  # updated in place, not added twice
+        self.assertEqual(tab[1][1], "Acme")
+        store.DATA_DIR.joinpath("companies.json").unlink()  # restart: local memory is gone
+        store._hydrated = False
+        back = store.load_companies()[company["id"]]
+        self.assertEqual(back["description"], "changed")
+        self.assertEqual(back["policies"], company["policies"])
+        big = {"id": "x", "suggestions": [{"note": os.urandom(40000).hex()}] * 3}
+        self.assertLessEqual(len(store._encode(big)), len(store.RESEARCH_COLUMNS) - 4)
 
     def test_role_rules(self):
         roles = ["Founder", "Co-founder", "CEO", "Finance Manager"]

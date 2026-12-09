@@ -94,6 +94,30 @@ def set_cell(tab, row, column, value):
           params={"valueInputOption": "RAW"}, json={"values": [[value]]})
 
 
+def hide_tab(tab):
+    """Hide a tab people do not need to see (it stays in the file)."""
+    session = _session()
+    tab_id = _tab_id(session, tab)
+    if tab_id is not None:
+        _call(session, "POST", ":batchUpdate", json={"requests": [{"updateSheetProperties": {
+            "properties": {"sheetId": tab_id, "hidden": True}, "fields": "hidden"}}]})
+
+
+def put_row(tab, row, values):
+    """Overwrite one whole row. row counts from 0 (the header)."""
+    last = chr(ord("A") + len(values) - 1)
+    cells = quote(f"{tab}!A{row + 1}:{last}{row + 1}")
+    _call(_session(), "PUT", f"/values/{cells}",
+          params={"valueInputOption": "RAW"}, json={"values": [values]})
+
+
+def append_rows(tab, rows):
+    width = max(len(r) for r in rows)
+    _call(_session(), "POST", f"/values/{_span(width, tab=tab)}:append",
+          params={"valueInputOption": "RAW", "insertDataOption": "INSERT_ROWS"},
+          json={"values": rows})
+
+
 def tab_link(tab):
     session = _session()
     tab_id = _tab_id(session, tab)

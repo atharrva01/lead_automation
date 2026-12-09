@@ -6,6 +6,7 @@ listens on all addresses, on the PORT the host gives, and asks for the password.
 import json
 import os
 import re
+import threading
 import urllib.request
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -97,7 +98,7 @@ def _check_known(company):
     """Flag a company we already work with or already hold rows for."""
     company["is_client"] = clients.is_client(company["name"])
     try:
-        company["already"] = store.already_have(company["name"])
+        company["already"] = store.already_have(company["name"], company.get("website", ""))
     except sheets.SheetError:
         company["already"] = {"contacts": 0, "brief_date": ""}
 
@@ -260,7 +261,7 @@ def save_to_sheet(data):
                                 rules.size_label(company["employees"]),
                                 ", ".join(company.get("similar_clients") or []),
                                 insights.policies_text(company.get("policies") or []),
-                                company.get("priority", ""))
+                                company.get("priority", ""), company.get("website", ""))
     if company.get("inbox_row"):
         try:
             inbox.mark(company["name"], f"Saved {len(rows)} contact(s), {inbox.today()}",
@@ -314,7 +315,7 @@ def _from_rows(name, brief, people):
             policies.append({"policy": policy.strip(), "why": why.strip()})
     employees = _employees_from_label(b("Company size") or c("Company size"))
     similar = b("Similar clients") or c("Similar clients")
-    company = {"id": uuid.uuid4().hex, "name": name, "website": b("Website"),
+    company = {"id": uuid.uuid4().hex, "name": name, "website": b("Website") or c("Website"),
                "trigger": b("Recent trigger") or c("Recent trigger") or "No recent funding",
                "source": "", "description": b("Brief"), "linkedin": b("LinkedIn page"),
                "employees": employees, "size_note": "", "warning": "", "cin": "",
@@ -334,16 +335,19 @@ def check_company(data):
     research, so it is not researched (or paid for) twice."""
     name = _text(data, "name", "Company name", required=True)
     website = _text(data, "website", "Website")
-    domain = research._domain(website) if website else ""
+    domain = store.domain(website)
     client = clients.client_info(name)
+    site, bsite = store.SHEET_COLUMNS.index("Website"), store.BRIEF_COLUMNS.index("Website")
     try:
-        people = [r for r in store.read_sheet() if r and _plain(r[0]) == _plain(name)]
-        brief = next((r for r in reversed(store.read_briefs()) if r and _plain(r[0]) == _plain(name)), None)
+        people = [r for r in store.read_sheet()
+                  if r and store.same_company(r[0], r[site], name, website)]
+        brief = next((r for r in reversed(store.read_briefs())
+                      if r and store.same_company(r[0], r[bsite], name, website)), None)
     except sheets.SheetError as error:
         raise UserError(str(error))
     stored = [c for c in store.load_companies().values()
               if _plain(c.get("name")) == _plain(name)
-              or (domain and research._domain(c.get("website") or "") == domain)]
+              or (domain and store.domain(c.get("website")) == domain)]
     if not (client or people or brief or stored):
         return {"known": False}
     company = None
@@ -613,9 +617,19 @@ class Handler(BaseHTTPRequestHandler):
             self._send(400, {"error": str(error)})
         except ValueError:
             self._send(400, {"error": "The request could not be read."})
+        finally:
+            # Copy changed research to the hidden sheet tab without making the page wait.
+            threading.Thread(target=_save_research, daemon=True).start()
 
 
 COOKIE_NAME = auth.COOKIE
+
+
+def _save_research():
+    try:
+        store.flush()
+    except sheets.SheetError as error:
+        print(f"Could not save research to the sheet (will retry): {error}")
 
 
 def main():

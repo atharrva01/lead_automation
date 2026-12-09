@@ -38,6 +38,9 @@ flowchart TD
 - **Priority:** High, Medium or Low from recent funding, company size, closeness to our
   clients and how many policies fit. Hover the badge for the reasons.
 - **Funding details:** amount, round, investors and date, read from the source link.
+- **Never researched twice:** a company already in the sheet (matched by name or
+  website) or in our client list is shown from saved data, with notes such as "Already
+  our client" or "Already prospected"; "Research again" forces a fresh lookup.
 - **Already known:** flags companies that are already our clients, already have
   contacts saved or already have a brief.
 - **Briefs in bulk:** paste up to 50 "name, website" lines; companies that already have a
@@ -152,8 +155,8 @@ and open <http://localhost:8000>.
 
 One row per contact, in a tab named `Contacts`:
 
-| Company name | Recent trigger | POC name | Email | Contact number | Designation | Company size | Similar clients | Policy pointers | Priority | Email check | Status |
-|---|---|---|---|---|---|---|---|---|---|---|---|
+| Company name | Recent trigger | POC name | Email | Contact number | Designation | Company size | Similar clients | Policy pointers | Priority | Email check | Status | Website |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
 
 Briefs go to a tab named `Briefs`, one row per company:
 
@@ -205,8 +208,8 @@ credits.
 4. Deploy, open the `onrender.com` link and sign in.
 
 On the free plan the app sleeps after 15 minutes without visits; the next visit
-takes about a minute. Work in progress is lost when it sleeps or redeploys; rows
-already saved to the Google Sheet are safe.
+takes about a minute. Nothing is lost when it sleeps or redeploys: each company's
+research is also kept in a hidden `_research` tab of the sheet and read back on start.
 
 ## Security
 
@@ -220,7 +223,6 @@ already saved to the Google Sheet are safe.
 
 ## Limitations
 
-- On Render's free plan, work in progress is not kept between restarts.
 - LinkedIn results can be incomplete or out of date, so review them.
 - Only the website's home page is read.
 - Saving a company again overwrites hand edits to its rows.

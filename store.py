@@ -1,8 +1,12 @@
 """Local storage, and the output sheet: Google Sheets if set up, else a local CSV."""
 
+import base64
 import csv
 import json
 import os
+import threading
+import zlib
+from datetime import datetime
 from pathlib import Path
 
 import sheets
@@ -22,6 +26,7 @@ SHEET_COLUMNS = [
     "Priority",
     "Email check",
     "Status",
+    "Website",
 ]
 STATUSES = ["", "Contacted", "Replied", "Meeting", "Not interested", "Won"]
 
@@ -50,20 +55,120 @@ def sheet_file():
     return DATA_DIR / "test_sheet.csv"
 
 
-def load_companies():
+# Each company's full research is also kept in a hidden "_research" tab of the sheet,
+# so it survives restarts on Render's free plan. The local file is only a fast cache.
+RESEARCH_TAB = "_research"
+RESEARCH_COLUMNS = ["ID", "Company name", "Website", "Updated", "Data", "Data 2", "Data 3", "Data 4"]
+CHUNK = 45_000  # a Google Sheets cell holds at most 50,000 characters
+_dirty = set()
+_hydrated = False
+_lock = threading.Lock()
+_flush_lock = threading.Lock()  # one copy to the sheet at a time, so no duplicate rows
+
+
+def _encode(company):
+    """Compressed JSON, split into cell-sized pieces."""
+    text = base64.b64encode(zlib.compress(json.dumps(company).encode(), 9)).decode()
+    chunks = [text[i:i + CHUNK] for i in range(0, len(text), CHUNK)]
+    if len(chunks) > len(RESEARCH_COLUMNS) - 4:  # very large: drop the bulky search results
+        slim = {k: v for k, v in company.items() if k not in ("suggestions", "directors")}
+        return _encode({**slim, "suggestions": [], "directors": []})
+    return chunks
+
+
+def _decode(chunks):
+    return json.loads(zlib.decompress(base64.b64decode("".join(chunks))))
+
+
+def _read_local():
     try:
         return json.loads(_companies_file().read_text(encoding="utf-8"))
     except FileNotFoundError:
         return {}
 
 
-def save_company(company):
-    companies = load_companies()
-    companies[company["id"]] = company
+def _write_local(companies):
     DATA_DIR.mkdir(exist_ok=True)
     temp = _companies_file().with_suffix(".tmp")
     temp.write_text(json.dumps(companies, indent=2), encoding="utf-8")
     os.replace(temp, _companies_file())
+
+
+def _hydrate():
+    """Once per start: bring back research saved in the sheet before a restart."""
+    global _hydrated
+    with _lock:
+        if _hydrated or not sheets.configured():
+            return
+        rows = sheets.read_tab(RESEARCH_TAB, RESEARCH_COLUMNS)
+        if len(rows) == 1:  # just created
+            sheets.hide_tab(RESEARCH_TAB)
+        companies = _read_local()
+        in_sheet = set()
+        for row in rows[1:]:
+            in_sheet.add(row[0])
+            if row[0] and row[0] not in companies and row[4]:
+                try:
+                    companies[row[0]] = _decode(row[4:])
+                except (ValueError, zlib.error):
+                    continue
+        _write_local(companies)
+        _dirty.update(cid for cid in companies if cid not in in_sheet)  # older local research
+        _hydrated = True
+
+
+def load_companies():
+    try:
+        _hydrate()
+    except sheets.SheetError:
+        pass  # the local cache still works; the sheet is tried again next time
+    return _read_local()
+
+
+def save_company(company):
+    with _lock:
+        companies = _read_local()
+        companies[company["id"]] = company
+        _write_local(companies)
+        _dirty.add(company["id"])
+
+
+def flush():
+    """Copy companies changed during this request to the hidden research tab."""
+    if not sheets.configured():
+        _dirty.clear()
+        return
+    with _flush_lock:
+        _flush()
+
+
+def _flush():
+    with _lock:
+        ids, companies = set(_dirty), _read_local()
+        _dirty.clear()
+    if not ids:
+        return
+    try:
+        rows = sheets.read_tab(RESEARCH_TAB, RESEARCH_COLUMNS)
+        where = {row[0]: i for i, row in enumerate(rows) if i and row[0]}
+        new = []
+        for cid in ids:
+            company = companies.get(cid)
+            if not company:
+                continue
+            values = [cid, company.get("name", ""), company.get("website", ""),
+                      datetime.now().isoformat(timespec="seconds"), *_encode(company)]
+            values += [""] * (len(RESEARCH_COLUMNS) - len(values))  # clear old pieces
+            if cid in where:
+                sheets.put_row(RESEARCH_TAB, where[cid], values)
+            else:
+                new.append(values)
+        if new:
+            sheets.append_rows(RESEARCH_TAB, new)
+    except sheets.SheetError:
+        with _lock:
+            _dirty.update(ids)  # try again after the next request
+        raise
 
 
 def _safe_cell(value):
@@ -86,14 +191,16 @@ def read_sheet():
         return []
 
 
-def write_rows(company_name, trigger, contacts, size="", similar="", policies="", priority=""):
+def write_rows(company_name, trigger, contacts, size="", similar="", policies="", priority="",
+               website=""):
     """Add one row per POC, replacing the company's old rows. A follow-up Status already
     set for a person is kept. Returns where the rows went."""
     old = [r for r in read_sheet() if r and r[0] == company_name]
     status_col = SHEET_COLUMNS.index("Status")
     kept = {r[2]: r[status_col] for r in old if len(r) > status_col}
     new = [[company_name, trigger, c["name"], c["email"], c["phone"], c["designation"], size,
-            similar, policies, priority, c.get("email_check", ""), kept.get(c["name"], "")]
+            similar, policies, priority, c.get("email_check", ""), kept.get(c["name"], ""),
+            website]
            for c in contacts]
     if sheets.configured():
         return sheets.write_rows(SHEET_COLUMNS, company_name, new)
@@ -157,14 +264,29 @@ def write_brief(values):
     return str(_briefs_file())
 
 
+def domain(url):
+    """ "https://www.Acme.com/about" -> "acme.com". Empty for no website."""
+    url = str(url or "").strip().lower()
+    host = url.split("://", 1)[-1].split("/", 1)[0].split(":", 1)[0]
+    return host[4:] if host.startswith("www.") else host
+
+
 def _same(a, b):
     plain = lambda t: "".join(ch for ch in str(t).lower() if ch.isalnum())
     return plain(a) == plain(b)
 
 
-def already_have(company_name):
+def same_company(row_name, row_website, name, website):
+    """Same company if the names match or, when both are known, the websites do."""
+    return _same(row_name, name) or bool(domain(website) and domain(row_website) == domain(website))
+
+
+def already_have(company_name, website=""):
     """What we already hold for this company: people in Contacts and a saved brief."""
-    people = [r for r in read_sheet() if r and _same(r[0], company_name)]
-    brief = next((r for r in read_briefs() if r and _same(r[0], company_name)), None)
+    site = SHEET_COLUMNS.index("Website")
+    people = [r for r in read_sheet() if r and same_company(r[0], r[site], company_name, website)]
+    bsite = BRIEF_COLUMNS.index("Website")
+    brief = next((r for r in reversed(read_briefs())
+                  if r and same_company(r[0], r[bsite], company_name, website)), None)
     return {"contacts": len(people),
-            "brief_date": (brief[BRIEF_COLUMNS.index("Date")] if brief and len(brief) > 7 else "")}
+            "brief_date": brief[BRIEF_COLUMNS.index("Date")] if brief else ""}
