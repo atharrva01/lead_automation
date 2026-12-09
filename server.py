@@ -292,6 +292,85 @@ def save_brief(data):
             "tab": store.BRIEFS_TAB if sheets.configured() else ""}
 
 
+def _plain(text):
+    return "".join(ch for ch in str(text or "").lower() if ch.isalnum())
+
+
+def _employees_from_label(label):
+    """ "11–50 employees" -> 11 (the rules use the bottom of the range)."""
+    digits = re.match(r"\s*([\d,]+)", str(label or ""))
+    return int(digits.group(1).replace(",", "")) if digits else None
+
+
+def _from_rows(name, brief, people):
+    """Rebuild a company from what the sheet holds, so nothing has to be researched."""
+    b = (lambda col: brief[store.BRIEF_COLUMNS.index(col)]) if brief else (lambda col: "")
+    p0 = people[0] if people else None
+    c = (lambda col: p0[store.SHEET_COLUMNS.index(col)]) if p0 else (lambda col: "")
+    policies = []
+    for part in (b("Policy pointers") or c("Policy pointers")).split(";"):
+        policy, _, why = part.partition(":")
+        if policy.strip():
+            policies.append({"policy": policy.strip(), "why": why.strip()})
+    employees = _employees_from_label(b("Company size") or c("Company size"))
+    similar = b("Similar clients") or c("Similar clients")
+    company = {"id": uuid.uuid4().hex, "name": name, "website": b("Website"),
+               "trigger": b("Recent trigger") or c("Recent trigger") or "No recent funding",
+               "source": "", "description": b("Brief"), "linkedin": b("LinkedIn page"),
+               "employees": employees, "size_note": "", "warning": "", "cin": "",
+               "similar_clients": [x.strip() for x in similar.split(",") if x.strip()],
+               "clients_note": "", "policies": policies, "policies_note": "",
+               "funding": b("Funding details"), "priority": b("Priority") or c("Priority")}
+    if company["priority"]:
+        company["priority_why"] = insights.priority(company)[1]
+    else:
+        _rank(company)
+    _suggest(company)
+    return company
+
+
+def check_company(data):
+    """What we already know about a company, from the client list, the sheet and earlier
+    research, so it is not researched (or paid for) twice."""
+    name = _text(data, "name", "Company name", required=True)
+    website = _text(data, "website", "Website")
+    domain = research._domain(website) if website else ""
+    client = clients.client_info(name)
+    try:
+        people = [r for r in store.read_sheet() if r and _plain(r[0]) == _plain(name)]
+        brief = next((r for r in reversed(store.read_briefs()) if r and _plain(r[0]) == _plain(name)), None)
+    except sheets.SheetError as error:
+        raise UserError(str(error))
+    stored = [c for c in store.load_companies().values()
+              if _plain(c.get("name")) == _plain(name)
+              or (domain and research._domain(c.get("website") or "") == domain)]
+    if not (client or people or brief or stored):
+        return {"known": False}
+    company = None
+    if stored:
+        company = stored[-1]
+    elif brief or people:
+        company = _from_rows(brief[0] if brief else people[0][0], brief, people)
+    if company is not None:
+        if people:
+            col = store.SHEET_COLUMNS.index
+            company["contacts"] = [{
+                "name": r[col("POC name")], "designation": r[col("Designation")],
+                "email": r[col("Email")].replace(" (unconfirmed)", ""),
+                "phone": r[col("Contact number")],
+                "status": "Found" if "@" in r[col("Email")] else "Not found",
+                "follow_up": r[col("Status")], "linkedin": "", "din": ""} for r in people]
+        # Already read above; no need to read the sheet again.
+        company["is_client"] = client["name"] if client else ""
+        company["already"] = {"contacts": len(people),
+                              "brief_date": brief[store.BRIEF_COLUMNS.index("Date")] if brief else ""}
+        company["saved_brief"] = bool(brief)
+        store.save_company(company)
+    return {"known": True, "client": client, "company": company,
+            "brief_date": brief[store.BRIEF_COLUMNS.index("Date")] if brief else "",
+            "contacts": len(people)}
+
+
 def find_directors(data):
     """Directors from the company's CIN (found on its website, or typed in)."""
     company = _get_company(data)
@@ -403,6 +482,7 @@ ACTIONS = {
     "/api/save": save_to_sheet,
     "/api/brief/save": save_brief,
     "/api/directors": find_directors,
+    "/api/check": check_company,
     "/api/status": set_status,
     "/api/company/open": open_company,
     "/api/slack/summary": slack_summary,

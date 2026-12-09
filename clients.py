@@ -43,6 +43,21 @@ def _pool(company_name):
             for sector, names in (data.get("sectors") or {}).items()}
 
 
+def client_info(company_name):
+    """{"name", "sector"} if this company is one of our clients, else None."""
+    try:
+        data = json.loads(_clients_file().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    target = _plain(company_name)
+    aliases = data.get("aliases") or {}
+    for sector, names in (data.get("sectors") or {}).items():
+        for name in names:
+            if target in {_plain(n) for n in [name, *aliases.get(name, [])]}:
+                return {"name": name, "sector": sector}
+    return None
+
+
 def is_client(company_name):
     """Our client's name if this company is one of our clients, else ""."""
     try:

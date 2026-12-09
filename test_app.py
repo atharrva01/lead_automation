@@ -224,6 +224,34 @@ class AppTest(unittest.TestCase):
         self.assertEqual(research.find_cin("CIN: u72900ka2015ptc082988 | Office"), "U72900KA2015PTC082988")
         self.assertEqual(research.find_cin("nothing"), "")
 
+    def test_known_companies_are_not_researched_again(self):
+        self.assertEqual(server.check_company({"name": "Nobody Ltd", "website": "nobody.in"}),
+                         {"known": False})
+        first = server.add_company({"name": "Acme", "website": "acme.com"})
+        server.save_brief({"id": first["id"]})
+        store.DATA_DIR.joinpath("companies.json").unlink()  # as after a restart on Render
+        with mock.patch.object(research, "company_profile") as research_call:
+            known = server.check_company({"name": "ACME", "website": "acme.com"})
+        research_call.assert_not_called()
+        company = known["company"]
+        self.assertTrue(known["known"] and known["brief_date"])
+        self.assertEqual(company["similar_clients"], ["Alpha", "Beta"])
+        self.assertEqual(company["policies"][0], {"policy": "Cyber", "why": "holds customer data"})
+        self.assertEqual(company["employees"], 11)  # from "11–50 employees"
+        server.get_contacts({"id": company["id"], "pocs": [
+            {"name": "P One", "linkedin": "https://www.linkedin.com/in/p1", "designation": "CEO"}]})
+        server.save_to_sheet({"id": company["id"]})
+        server.set_status({"company": "Acme", "person": "P One", "status": "Meeting"})
+        again = server.check_company({"name": "acme", "website": ""})
+        self.assertEqual(again["contacts"], 1)
+        self.assertEqual(again["company"]["contacts"][0]["follow_up"], "Meeting")
+
+    def test_our_clients_are_recognised(self):
+        with mock.patch.object(clients, "client_info", return_value={"name": "Wrogn", "sector": "Retail"}):
+            known = server.check_company({"name": "WROGN PRIVATE LIMITED", "website": ""})
+        self.assertEqual(known["client"], {"name": "Wrogn", "sector": "Retail"})
+        self.assertIsNone(known["company"])
+
     def test_role_rules(self):
         roles = ["Founder", "Co-founder", "CEO", "Finance Manager"]
         expected = {

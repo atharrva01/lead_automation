@@ -213,7 +213,7 @@
       <div style="display:flex; gap:12px; align-items:center; flex-wrap:wrap">
         <button type="button" id="bulkGo">Get briefs</button>
         <label style="display:flex; gap:6px; align-items:center; color:var(--muted); font-size:13px; cursor:pointer">
-          <input type="checkbox" id="bulkRedo"> Redo companies that already have a brief</label>
+          <input type="checkbox" id="bulkRedo"> Also redo companies we already know (clients, prospects, briefs)</label>
       </div>
       <div class="bulk-list" id="bulkList"></div>
     </div>
@@ -312,29 +312,60 @@ async function research() {
   });
 }
 
-$("getBrief").onclick = () => {
+// Both buttons first check what we already know: our client list, the sheet and
+// earlier research. Only unknown companies (or "Research again") are researched.
+function start(kind, fresh = false) {
   if (!$("add").reportValidity()) return;
-  busy($("getBrief"), "Working…", async () => {
-    mode = "brief"; extra = [];
-    showStatus("Reading the website and matching similar clients…");
+  const button = kind === "brief" ? $("getBrief") : $("findContacts");
+  busy(button, "Working…", async () => {
+    mode = kind; extra = [];
+    if (!fresh) {
+      showStatus("Checking what we already have…");
+      const k = await api("/api/check", {name: $("name").value, website: $("website").value});
+      if (!k) return $("result").replaceChildren();
+      if (k.known) return showKnown(kind, k);
+    }
+    showStatus(kind === "brief" ? "Reading the website and matching similar clients…"
+                                : "Reading the website and finding the company size…");
     const c = await research();
     if (!c) return $("result").replaceChildren();
     company = c;
-    await saveBrief();
+    if (kind === "brief") await saveBrief(); else await searchPeople();
   });
-};
+}
+$("getBrief").onclick = () => start("brief");
+$("add").onsubmit = e => { e.preventDefault(); start("contacts"); };
 
-$("add").onsubmit = e => {
-  e.preventDefault();
-  busy($("findContacts"), "Working…", async () => {
-    mode = "contacts"; extra = [];
-    showStatus("Reading the website and finding the company size…");
-    const c = await research();
-    if (!c) return $("result").replaceChildren();
-    company = c;
-    await searchPeople();
-  });
-};
+function knownLines(k) {
+  const lines = [];
+  if (k.client) lines.push(`Already our client${k.client.sector ? " (" + k.client.sector + ")" : ""}`);
+  if (k.contacts) lines.push(`Already prospected: ${k.contacts} contact${k.contacts > 1 ? "s" : ""} saved`);
+  if (k.brief_date) lines.push(`Brief saved on ${k.brief_date}`);
+  if (!k.contacts && !k.brief_date && k.company) lines.push("Researched before (not saved to the sheet yet)");
+  return lines;
+}
+
+function showKnown(kind, k) {
+  if (k.company) {
+    company = k.company;
+    company.known = k;
+    draw();
+    toast("Already known: showing saved data. Nothing was searched again.");
+    return;
+  }
+  // Our client, but nothing else saved about them.
+  const card = el("div", "card");
+  const head = el("div", "co-head");
+  const body = el("div"); body.style.flex = "1";
+  body.append(el("h2", "", k.client.name),
+              el("p", "desc", `${k.client.name} is already our client${k.client.sector ? ", in " + k.client.sector : ""}. Nothing else is saved about them, so nothing was searched.`));
+  const again = el("button", "ghost", kind === "brief" ? "Get a brief anyway" : "Find contacts anyway");
+  again.onclick = () => start(kind, true);
+  const right = el("div", "right"); right.append(el("span", "pill warn", "Our client"), again);
+  head.append(badge(k.client.name), body, right);
+  card.append(head);
+  $("result").replaceChildren(card);
+}
 
 async function saveBrief() {
   const r = await api("/api/brief/save", {id: company.id});
@@ -382,22 +413,37 @@ function draw() {
   body.append(facts);
 
   const right = el("div", "right");
+  if ((c.known && c.known.client) || c.is_client) right.append(el("span", "pill warn", "Our client"));
   if (c.priority) {
     const pr = el("span", "prio " + c.priority, c.priority + " priority");
     pr.title = (c.priority_why || []).join(", ") || "No strong signals";
     right.append(pr);
   }
-  if (mode === "brief") right.append(el("span", "pill ok", "✓ Saved"));
+  if (mode === "brief" && (!c.known || c.saved_brief)) right.append(el("span", "pill ok", "✓ Saved"));
+  if (mode === "brief" && c.known && !c.saved_brief && c.description) {
+    const sb = el("button", "ghost", "Save as brief");
+    sb.onclick = () => busy(sb, "Saving…", async () => { company.known = null; await saveBrief(); });
+    right.append(sb);
+  }
   const editBtn = el("button", "link", "Edit"); right.append(editBtn);
   head.append(badge(c.name), body, right);
   card.append(head);
   const flags = el("div", "flags");
-  if (c.is_client) flags.append(el("div", "flag warn", `${c.is_client} is already our client.`));
-  const al = c.already || {};
-  if (mode === "contacts" && al.contacts) flags.append(el("div", "flag", `Already in Contacts: ${al.contacts} people saved earlier. Saving again replaces them (follow-up statuses are kept).`));
-  if (al.brief_date) flags.append(el("div", "flag", mode === "brief"
-    ? `Replaced the brief saved on ${al.brief_date}.` : `A brief was saved on ${al.brief_date}.`));
-  if (flags.childNodes.length) card.append(flags);
+  const k = c.known;
+  if (k) {
+    knownLines(k).forEach((t, i) => flags.append(el("div", "flag" + (i === 0 && k.client ? " warn" : ""), t)));
+    const again = el("button", "link", "Research again");
+    again.title = "Read the website and match clients and policies again";
+    again.onclick = () => start(mode, true);
+    flags.append(again);
+  } else {
+    if (c.is_client) flags.append(el("div", "flag warn", `${c.is_client} is already our client.`));
+    const al = c.already || {};
+    if (mode === "contacts" && al.contacts) flags.append(el("div", "flag", `Already prospected: ${al.contacts} contacts saved earlier. Saving again replaces them (follow-up statuses are kept).`));
+    if (al.brief_date) flags.append(el("div", "flag", mode === "brief"
+      ? `Replaced the brief saved on ${al.brief_date}.` : `A brief was saved on ${al.brief_date}.`));
+  }
+  if (flags.childNodes.length) card.prepend(flags);
 
   // Edit form (hidden until "Edit")
   const edit = el("div", "edit");
@@ -443,6 +489,11 @@ function peopleSection() {
       : "Couldn't find the company size. Pick it above, then search again."));
   } else if (!c.roles.length) {
     sec.append(el("div", "empty-people", "No automatic suggestions for companies this size. Add people below."));
+  } else if (!(c.suggestions || []).length && !(c.directors || []).length) {
+    const sb = el("button", "ghost", "Search LinkedIn for people");
+    sb.style.marginBottom = "10px";
+    sb.onclick = () => busy(sb, "Searching…", searchPeople);
+    sec.append(sb, el("div", "hint", "Uses about $0.06 of Apify credit."));
   } else if (c.search_note) {
     const note = el("p", "", c.search_note);
     note.style.cssText = "margin:-4px 0 10px; color:var(--muted); font-size:13px";
@@ -535,7 +586,9 @@ function contactsSection(sec) {
                  found(p.phone) ? copyable(p.phone) : el("span", "dash", "no phone"));
     who.append(lines);
     const kind = /^(verified|found)/i.test(p.status) ? "ok" : /^not found/i.test(p.status) ? "none" : "warn";
-    row.append(avatar(p.name), who, el("span", "pill " + kind, p.status));
+    row.append(avatar(p.name), who);
+    if (p.follow_up) row.append(el("span", "pill plain", p.follow_up));
+    row.append(el("span", "pill " + kind, p.status));
     list.append(row);
   });
   const again = el("button", "link", "← Change who to look up");
@@ -670,9 +723,12 @@ $("bulkGo").onclick = () => busy($("bulkGo"), "Working…", async () => {
   for (const r of rows) {
     const set = (cls, text) => r.d.firstChild.replaceWith(el("span", "pill " + cls, text));
     if (!r.name || !r.website) { set("warn", "needs name and website"); failed++; continue; }
-    const plainName = t => t.toLowerCase().replace(/[^a-z0-9]/g, "");
-    const known = data.briefs.rows.some(b => plainName(b[0]) === plainName(r.name));
-    if (known && !$("bulkRedo").checked) { set("none", "already had a brief"); skipped++; continue; }
+    set("plain", "checking…");
+    const k = await api("/api/check", {name: r.name, website: r.website});
+    if (!k) { set("warn", "failed"); failed++; continue; }
+    if (k.known && !$("bulkRedo").checked) {
+      set("none", "already known"); r.d.append(el("span", "dash", knownLines(k).join(" · "))); skipped++; continue;
+    }
     set("plain", "working…");
     const c = await api("/api/company", {name: r.name, website: r.website, funded: false, round: "", source: ""});
     if (!c) { set("warn", "failed"); failed++; continue; }
