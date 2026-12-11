@@ -1,4 +1,4 @@
-# Lead Desk
+# Bima Bridge
 
 A small web app that automates B2B prospect research. Give it a company name and
 website, and it describes the company, finds the right points of contact, looks up
@@ -9,7 +9,7 @@ their emails and saves the reviewed list to Google Sheets.
 Researching one prospect by hand means reading its website, checking its LinkedIn
 page, deciding whom to contact based on company size, searching for those people,
 finding their emails in another tool and copying everything into a spreadsheet.
-Lead Desk puts those steps on one screen, with a person approving the contacts.
+Bima Bridge puts those steps on one screen, with a person approving the contacts.
 
 ## How it works
 

@@ -94,7 +94,7 @@ def check_login(ip, typed_email, typed_password):
 LOGIN_PAGE = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Lead Desk · Sign in</title>
+<title>Bima Bridge · Sign in</title>
 <style>
   * { box-sizing:border-box; }
   body { margin:0; min-height:100vh; display:grid; place-items:center; background:#f6f7fb; color:#0f1424;
@@ -116,7 +116,7 @@ LOGIN_PAGE = """<!doctype html>
 <body>
 <form method="post" action="/login">
   <div class="logo">LD</div>
-  <h1>Lead Desk</h1>
+  <h1>Bima Bridge</h1>
   <p>Sign in to continue.</p>
   {error}
   <label for="email">Email</label>

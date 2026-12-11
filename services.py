@@ -30,7 +30,7 @@ class _HTTPError(Exception):
 def _post(path, body, token=None):
     # Without a browser-like User-Agent, Cloudflare in front of the API refuses the call.
     headers = {"Content-Type": "application/json", "Accept": "application/json",
-               "User-Agent": "LeadDesk/1.0"}
+               "User-Agent": "BimaBridge/1.0"}
     if token:
         headers["Authorization"] = "Bearer " + token
     request = urllib.request.Request(BASE + path, data=json.dumps(body).encode(),
@@ -138,7 +138,7 @@ def check_email(email):
         return ""
     url = DEBOUNCE + urllib.parse.urlencode({"api": key, "email": email})
     request = urllib.request.Request(url, headers={"Accept": "application/json",
-                                                   "User-Agent": "LeadDesk/1.0"})
+                                                   "User-Agent": "BimaBridge/1.0"})
     try:
         with urllib.request.urlopen(request, timeout=30) as response:
             data = json.load(response)

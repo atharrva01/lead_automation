@@ -509,7 +509,7 @@ def slack_summary(_data):
         statuses[r[col("Status")] or "Not contacted"] = statuses.get(r[col("Status")] or "Not contacted", 0) + 1
     high = sorted({r[0] for r in rows if r[col("Priority")] == "High"} |
                   {b[0] for b in briefs if b[store.BRIEF_COLUMNS.index("Priority")] == "High"})
-    lines = [f"*Lead Desk summary, {today}*",
+    lines = [f"*Bima Bridge summary, {today}*",
              f"• Contacts: {len(rows)} people at {len(companies)} companies "
              f"({sum(1 for r in rows if '@' in r[col('Email')])} with email)",
              f"• Briefs: {len(briefs)} saved, "
