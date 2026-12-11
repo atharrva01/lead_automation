@@ -171,6 +171,8 @@ def set_abm(data):
     company["abm_poc"] = name
     _assign(company)
     store.save_company(company)
+    if company.get("brief_saved"):  # keep the sheet row in step with who is researching
+        save_brief({"id": company["id"]})
     return company
 
 
@@ -340,16 +342,17 @@ def save_brief(data):
     """Save the company as a brief: no people or contacts, just who they are and which of
     our clients are like them."""
     company = _get_company(data)
-    if not company.get("description"):
-        raise UserError("Add a description before saving the brief.")
+    # Whatever was found is saved, even a thin brief, so every lookup and who ran it is on record.
     values = [company["name"], company["website"], company["trigger"],
               rules.size_label(company["employees"]), company["linkedin"],
               company["description"], ", ".join(company.get("similar_clients") or []),
               inbox.today(), insights.policies_text(company.get("policies") or []),
               company.get("funding", ""), company.get("priority", ""),
-              ", ".join(x for x in (company.get("city"), company.get("state")) if x),
+              ", ".join(x for x in (company.get("city"), company.get("state")) if x) or "NA",
               sales_poc_text(company), company.get("abm_poc", "")]
     where = store.write_brief(values)
+    company["brief_saved"] = True
+    store.save_company(company)
     if company.get("inbox_row"):
         try:
             inbox.mark(company["name"], f"Saved as brief, {inbox.today()}", company["inbox_row"])

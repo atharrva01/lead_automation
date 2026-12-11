@@ -323,6 +323,22 @@ class AppTest(unittest.TestCase):
         self.assertEqual(history.lookup("Nobody Ltd"), [])
         self.assertEqual(history.lookup("Other"), [])  # no partial-name matches
 
+    def test_every_research_is_saved_and_follows_the_abm_poc(self):
+        company = server.add_company({"name": "Acme", "website": "acme.com", "abm_poc": "Om"})
+        server.save_brief({"id": company["id"]})
+        row = store.read_briefs()[-1]
+        self.assertEqual(row[store.BRIEF_COLUMNS.index("ABM POC")], "Om")
+        self.assertEqual(row[store.BRIEF_COLUMNS.index("Location")], "NA")
+        with mock.patch.object(sales_poc, "abm_team", return_value=["Om", "Ria"]):
+            server.set_abm({"id": company["id"], "abm_poc": "Ria"})
+        rows = [r for r in store.read_briefs() if r[0] == "Acme"]
+        self.assertEqual([r[store.BRIEF_COLUMNS.index("ABM POC")] for r in rows], ["Ria"])
+        thin = server.add_company({"name": "Thin Co", "website": "thin.co"})
+        thin["description"] = ""
+        store.save_company(thin)
+        server.save_brief({"id": thin["id"]})  # nothing found, still recorded
+        self.assertTrue([r for r in store.read_briefs() if r[0] == "Thin Co"])
+
     def test_abm_dropdown_never_comes_up_empty(self):
         with mock.patch.object(sales_poc, "_rules", return_value=None):
             self.assertEqual(sales_poc.abm_team(), sales_poc.DEFAULT_ABM_TEAM)
