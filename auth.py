@@ -104,6 +104,7 @@ LOGIN_PAGE = """<!doctype html>
          box-shadow:0 1px 3px rgba(15,20,36,.06), 0 12px 32px -12px rgba(15,20,36,.15); }
   .logo { width:40px; height:40px; border-radius:11px; display:grid; place-items:center; color:#fff; font-weight:700;
           background:linear-gradient(135deg, #5b3fd6, #8b5cf6); margin-bottom:16px; }
+  .logo svg { width:28px; height:28px; }
   h1 { font-size:20px; margin:0 0 4px; letter-spacing:-.01em; }
   p { color:#5b6478; margin:0 0 20px; }
   label { display:block; font-weight:600; font-size:13px; margin-bottom:6px; }
@@ -116,7 +117,7 @@ LOGIN_PAGE = """<!doctype html>
 </style></head>
 <body>
 <form method="post" action="/login">
-  <div class="logo">BB</div>
+  <div class="logo"><svg viewBox="0 0 32 32" width="22" height="22" fill="none" stroke="#fff" stroke-linecap="round"><path d="M5 21Q16 4 27 21" stroke-width="2.4"/><path d="M3.5 21h25" stroke-width="3"/><path d="M11 21v-6M16 21v-8M21 21v-6M9 25h14" stroke-width="1.8"/></svg></div>
   <h1>Bima Bridge</h1>
   <p>BimaKavach ABM prospecting. Sign in to continue.</p>
   {error}
