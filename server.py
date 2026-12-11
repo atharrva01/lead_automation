@@ -16,9 +16,12 @@ from urllib.parse import parse_qs, urlparse
 
 import auth
 import clients
+import history
 import inbox
 import insights
+import location
 import research
+import sales_poc
 import rules
 import services
 import sheets
@@ -77,7 +80,10 @@ def _match_clients(company):
     the rest of the research."""
     try:
         company["similar_clients"] = clients.similar_clients(company)
-        company["clients_note"] = "" if company["similar_clients"] else "No close match in your client list."
+        company["clients_note"] = "" if company["similar_clients"] else (
+            "Choose an industry in Edit to see similar clients."
+            if clients.industries() and not company.get("industry")
+            else "No close match in your client list.")
     except research.ResearchError as error:
         company["similar_clients"] = []
         company["clients_note"] = f"Could not match clients: {error}"
@@ -101,6 +107,28 @@ def _check_known(company):
         company["already"] = store.already_have(company["name"], company.get("website", ""))
     except sheets.SheetError:
         company["already"] = {"contacts": 0, "brief_date": ""}
+    company["history"] = _history(company["name"], company.get("website", ""))
+    _assign(company)
+
+
+def _assign(company):
+    """Sales POC (from the sheet if they are in it, else by the rules) and ABM POC (from the
+    sheet, else whoever is researching)."""
+    company["sales_poc"] = sales_poc.suggest(company)
+    from_sheet = sales_poc.existing_names(company, "abm_poc")
+    if from_sheet:
+        company["abm_poc"], company["abm_source"] = ", ".join(from_sheet), "sales sheet"
+    elif company.get("abm_poc"):
+        company["abm_source"] = "chosen"
+
+
+def _history(name, website=""):
+    """Earlier sales conversations with this company (a sheet read, no cost). A sheet that
+    cannot be read never blocks research."""
+    try:
+        return history.lookup(name, website)
+    except sheets.SheetError:
+        return []
 
 
 def _suggest(company):
@@ -122,11 +150,26 @@ def add_company(data):
         trigger = f"Funding, {funding_round}" if funding_round else "Funding"
     company = {"id": uuid.uuid4().hex, "name": name, "website": website,
                "trigger": trigger, "source": source}
-    company.update(research.company_profile(name, website))
+    company.update(research.company_profile(name, website, clients.industries(), size=False))
+    chosen = _text(data, "abm_poc", "ABM POC")
+    if chosen in sales_poc.abm_team():
+        company["abm_poc"] = chosen
     company["funding"] = insights.funding_details(name, source)
     _match_clients(company)
     _check_known(company)
     _suggest(company)
+    store.save_company(company)
+    return company
+
+
+def set_abm(data):
+    """Choose who is researching (the ABM POC) for a company not already in the sales sheet."""
+    company = _get_company(data)
+    name = _text(data, "abm_poc", "ABM POC", required=True)
+    if name not in sales_poc.abm_team():
+        raise UserError("That person is not in the ABM team list.")
+    company["abm_poc"] = name
+    _assign(company)
     store.save_company(company)
     return company
 
@@ -147,10 +190,22 @@ def update_profile(data):
             company["size_note"] = f"{error} Choose it yourself."
     linkedin_changed = linkedin != company["linkedin"]
     company["linkedin"] = linkedin
+    industry = _text(data, "industry", "Industry")
+    if industry and industry != company.get("industry"):
+        if industry not in clients.industries():
+            raise UserError("That industry is not in the client list.")
+        company["industry"] = industry
+        _match_clients(company)
+    state = _text(data, "state", "State")
+    if state and state != company.get("state"):
+        if state not in location.STATES:
+            raise UserError("That state is not one of the options.")
+        company["state"], company["state_source"] = state, "chosen by you"
     if employees != company["employees"] or linkedin_changed:
         company["employees"] = employees
         _suggest(company)
     _rank(company)
+    _assign(company)
     store.save_company(company)
     return company
 
@@ -257,19 +312,28 @@ def save_to_sheet(data):
                 raise UserError(f"{error} Nothing was saved.")
         row["email_check"] = checks.get(email, "")
     store.save_company(company)
-    location = store.write_rows(company["name"], company["trigger"], rows,
+    where = store.write_rows(company["name"], company["trigger"], rows,
                                 rules.size_label(company["employees"]),
                                 ", ".join(company.get("similar_clients") or []),
                                 insights.policies_text(company.get("policies") or []),
-                                company.get("priority", ""), company.get("website", ""))
+                                company.get("priority", ""), company.get("website", ""),
+                                company.get("abm_poc", ""), sales_poc_text(company))
     if company.get("inbox_row"):
         try:
             inbox.mark(company["name"], f"Saved {len(rows)} contact(s), {inbox.today()}",
                        company["inbox_row"])
         except sheets.SheetError:
             pass  # the contacts are saved; a missed status update is not worth an error
-    return {"saved": len(rows), "location": location,
+    return {"saved": len(rows), "location": where,
             "tab": sheets.TAB if sheets.configured() else ""}
+
+
+def sales_poc_text(company):
+    """ "Dhruvil Morakhiya (Liability); Manoj Jha (West)" for the sheet. A company already
+    in the sales sheet keeps the name written there."""
+    plan = company.get("sales_poc") or {}
+    # Assigning a Sales POC to a new company happens later, when outreach reaches SAL.
+    return ", ".join(plan["existing"]) if plan.get("existing") else ""
 
 
 def save_brief(data):
@@ -282,14 +346,16 @@ def save_brief(data):
               rules.size_label(company["employees"]), company["linkedin"],
               company["description"], ", ".join(company.get("similar_clients") or []),
               inbox.today(), insights.policies_text(company.get("policies") or []),
-              company.get("funding", ""), company.get("priority", "")]
-    location = store.write_brief(values)
+              company.get("funding", ""), company.get("priority", ""),
+              ", ".join(x for x in (company.get("city"), company.get("state")) if x),
+              sales_poc_text(company), company.get("abm_poc", "")]
+    where = store.write_brief(values)
     if company.get("inbox_row"):
         try:
             inbox.mark(company["name"], f"Saved as brief, {inbox.today()}", company["inbox_row"])
         except sheets.SheetError:
             pass  # the brief is saved; a missed status update is not worth an error
-    return {"saved": 1, "location": location,
+    return {"saved": 1, "location": where,
             "tab": store.BRIEFS_TAB if sheets.configured() else ""}
 
 
@@ -308,11 +374,7 @@ def _from_rows(name, brief, people):
     b = (lambda col: brief[store.BRIEF_COLUMNS.index(col)]) if brief else (lambda col: "")
     p0 = people[0] if people else None
     c = (lambda col: p0[store.SHEET_COLUMNS.index(col)]) if p0 else (lambda col: "")
-    policies = []
-    for part in (b("Policy pointers") or c("Policy pointers")).split(";"):
-        policy, _, why = part.partition(":")
-        if policy.strip():
-            policies.append({"policy": policy.strip(), "why": why.strip()})
+    policies = insights.parse_policies_text(b("Policy pointers") or c("Policy pointers"))
     employees = _employees_from_label(b("Company size") or c("Company size"))
     similar = b("Similar clients") or c("Similar clients")
     company = {"id": uuid.uuid4().hex, "name": name, "website": b("Website") or c("Website"),
@@ -321,7 +383,10 @@ def _from_rows(name, brief, people):
                "employees": employees, "size_note": "", "warning": "", "cin": "",
                "similar_clients": [x.strip() for x in similar.split(",") if x.strip()],
                "clients_note": "", "policies": policies, "policies_note": "",
-               "funding": b("Funding details"), "priority": b("Priority") or c("Priority")}
+               "funding": b("Funding details"), "priority": b("Priority") or c("Priority"),
+               "state": "" if b("Location") == "NA" else b("Location").split(", ")[-1],
+               "city": b("Location").split(", ")[0] if ", " in b("Location") else "",
+               "state_source": "saved brief" if b("Location") not in ("", "NA") else "", "abm_poc": b("ABM POC")}
     if company["priority"]:
         company["priority_why"] = insights.priority(company)[1]
     else:
@@ -337,6 +402,9 @@ def check_company(data):
     website = _text(data, "website", "Website")
     domain = store.domain(website)
     client = clients.client_info(name)
+    if client:  # step 1: already our client, nothing else to look up
+        return {"known": True, "stage": "client", "client": client, "company": None,
+                "history": [], "brief_date": "", "contacts": 0}
     site, bsite = store.SHEET_COLUMNS.index("Website"), store.BRIEF_COLUMNS.index("Website")
     try:
         people = [r for r in store.read_sheet()
@@ -348,8 +416,9 @@ def check_company(data):
     stored = [c for c in store.load_companies().values()
               if _plain(c.get("name")) == _plain(name)
               or (domain and store.domain(c.get("website")) == domain)]
-    if not (client or people or brief or stored):
-        return {"known": False}
+    past = _history(name, website)
+    if not (people or brief or stored or past):
+        return {"known": False, "stage": "new"}
     company = None
     if stored:
         company = stored[-1]
@@ -369,8 +438,11 @@ def check_company(data):
         company["already"] = {"contacts": len(people),
                               "brief_date": brief[store.BRIEF_COLUMNS.index("Date")] if brief else ""}
         company["saved_brief"] = bool(brief)
+        company["history"] = past
+        _assign(company)
         store.save_company(company)
-    return {"known": True, "client": client, "company": company,
+    return {"known": True, "stage": "contacted" if past else "researched",
+            "client": client, "company": company, "history": past,
             "brief_date": brief[store.BRIEF_COLUMNS.index("Date")] if brief else "",
             "contacts": len(people)}
 
@@ -455,6 +527,7 @@ def slack_summary(_data):
 def inbox_status(_data=None):
     items = inbox.pending()
     return {"pending": len(items), "next": items[0]["name"] if items else "",
+            "website": items[0]["website"] if items else "",
             "tab": inbox.TAB, "link": inbox.link()}
 
 
@@ -477,7 +550,16 @@ def inbox_next(_data):
     return {**company, "inbox_left": len(items) - 1}
 
 
+def inbox_done(_data):
+    """The next inbox company has been looked up: mark its row so it is not offered again."""
+    items = inbox.pending()
+    if items:
+        inbox.mark(items[0]["name"], f"Checked {inbox.today()}", items[0]["row"])
+    return {"pending": max(len(items) - 1, 0)}
+
+
 ACTIONS = {
+    "/api/inbox/done": inbox_done,
     "/api/company": add_company,
     "/api/profile": update_profile,
     "/api/people": search_people,
@@ -488,6 +570,7 @@ ACTIONS = {
     "/api/directors": find_directors,
     "/api/check": check_company,
     "/api/status": set_status,
+    "/api/abm": set_abm,
     "/api/company/open": open_company,
     "/api/slack/summary": slack_summary,
     "/api/inbox/next": inbox_next,
@@ -560,6 +643,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._redirect("/login")
         if path == "/":
             return self._send(200, PAGE.read_bytes(), "text/html")
+        if path == "/api/team":
+            return self._send(200, {"abm": sales_poc.abm_team(), "industries": clients.industries()})
         if path == "/api/inbox":
             try:
                 return self._send(200, inbox_status())

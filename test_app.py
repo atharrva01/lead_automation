@@ -7,7 +7,10 @@ from unittest import mock
 
 import auth
 import clients
+import history
 import insights
+import location
+import sales_poc
 import poc
 import inbox
 import research
@@ -33,6 +36,11 @@ class AppTest(unittest.TestCase):
         offline = mock.patch.object(sheets, "configured", return_value=False)
         offline.start()
         self.addCleanup(offline.stop)
+        # The sales sheet and live client sheet are off unless a test turns them on.
+        for module, name in ((history, "configured"), (clients, "sheet_configured")):
+            off = mock.patch.object(module, name, return_value=False)
+            off.start()
+            self.addCleanup(off.stop)
         fake = mock.patch.object(research, "company_profile", return_value={
             "description": "d", "linkedin": "https://www.linkedin.com/company/acme/",
             "employees": 30, "warning": ""})
@@ -227,7 +235,7 @@ class AppTest(unittest.TestCase):
 
     def test_known_companies_are_not_researched_again(self):
         self.assertEqual(server.check_company({"name": "Nobody Ltd", "website": "nobody.in"}),
-                         {"known": False})
+                         {"known": False, "stage": "new"})
         first = server.add_company({"name": "Acme", "website": "acme.com"})
         server.save_brief({"id": first["id"]})
         store.DATA_DIR.joinpath("companies.json").unlink()  # as after a restart on Render
@@ -252,6 +260,220 @@ class AppTest(unittest.TestCase):
             known = server.check_company({"name": "WROGN PRIVATE LIMITED", "website": ""})
         self.assertEqual(known["client"], {"name": "Wrogn", "sector": "Retail"})
         self.assertIsNone(known["company"])
+
+    SHEETS = {
+        ("SALES_SHEET_ID", "SAL"): [
+            ["Column 1", "Reached Date ", "Company ", "Name ", "Email ID", "Contact", "ABM POC",
+             "Status", "Sales POC ", "Meeting Date ", "Notes", "Notes2"],
+            ["1", "5/7/2024", "Acme Pvt. Ltd.", "Ravi", "r@acme.in", "98", "Asha", "Lost", "Kiran",
+             "6/1/2024", "  too costly = 1 ", ""],
+            ["2", "1/2/2026", "ACME", "Meera", "m@acme.in", "97", "Asha", "Quotes sent", "Kiran",
+             "2/3/2026", "wants D&O", "call again"],
+            ["3", "1/2/2026", "Other Co", "X", "", "", "", "", "", "", "", ""]],
+        ("SALES_SHEET_ID", "Sheet16"): [["Sr. no.", "Company ", "Name "], ["1", "Acme", "Old Contact"]],
+        ("OUTREACH_SHEET_ID", "SAL"): [
+            ["SAL Date", "Company Name", "POC Name", "Email ID", "Sales POC ", "ABM POC", "Stages", "Notes "],
+            ["12/1/2026", "Acme", "Meera", "m@acme.in", "Kiran", "Asha", "Quotes sent", "wants D&O"]],
+        ("OUTREACH_SHEET_ID", "Outbound"): [
+            ["Company Name", "POC", "Email ID", "Phone 1", "ABM POC", "Date", "Outreach Status 1", "Notes",
+             "Date", "Outreach Status 2", "Notes"],
+            ["Acme Private Limited", "Neha", "n@acme.in", "95", "aagam", "11/23/2026", "Called", "no answer",
+             "12/2/2026", "Replied", "send quote"],
+            ["Acme", "Zed", "z@acme.in", "", "Atharva Borade", "", "", "", "", "", ""]],
+        # a tab nobody listed: found because every tab is searched
+        ("OUTREACH_SHEET_ID", "Renewal- Mumbai"): [
+            ["Company Name", "Region", "Product Name", "POC 1", "Email ID 1", "Phone 1", "ABM POC",
+             "Outreach Date 1", "Outreach Status 1", "Notes 1", "Outreach Date 2", "Outreach Status 2", "Notes 2"],
+            ["RRP S4E Innovation Private Limited", "Mumbai", "Fire Insurance", "Lata", "l@rrp.in", "98",
+             "Aagam Jain", "12/3/2026", "DNP", "", "12/9/2026", "DNP", "no pickup"]],
+        # a summary tab that is skipped
+        ("OUTREACH_SHEET_ID", "Leader"): [["Company Name", "ABM POC"], ["Acme", "Om"]],
+    }
+
+    def sales_sheet(self):
+        on = mock.patch.object(history, "configured", return_value=True)
+        ident = mock.patch.object(history, "_sheet_id", side_effect=lambda source: source["setting"])
+        read = mock.patch.object(sheets, "read_external",
+                                 side_effect=lambda sid, tab: self.SHEETS.get((sid, tab), []))
+        team = mock.patch.object(sales_poc, "people_names", return_value=["Kiran Rao", "Asha"])
+        abm = mock.patch.object(sales_poc, "abm_team", return_value=["Atharva", "Aagam", "Om", "Ria"])
+        tabs = mock.patch.object(sheets, "tab_titles", side_effect=lambda sid: [
+            t for (s, t) in self.SHEETS if s == sid])
+        for patch in (on, ident, read, team, abm, tabs):
+            patch.start(); self.addCleanup(patch.stop)
+
+    def test_sales_history_is_shown_newest_first_exactly_as_written(self):
+        self.sales_sheet()
+        rows = history.lookup("Acme Private Limited")
+        # Meera is in both sheets with the same stage and owners: kept once, with a note
+        self.assertEqual([r["contact"] for r in rows], ["Neha", "Meera", "Ravi", "Old Contact", "Zed"])
+        meera = rows[1]
+        self.assertEqual(meera["source"], "ABM Outreach sheet")  # the newer row
+        self.assertEqual(meera["also_in"], ["ABM master sheet · SAL"])
+        self.assertEqual(meera["notes_2"], "call again")  # blanks filled from the older copy
+        self.assertEqual(meera["sales_poc"], "Kiran Rao")  # "Kiran" tidied to the team's name
+        self.assertEqual(rows[4]["abm_poc"], "Atharva")  # "Atharva Borade" tidied
+        neha = rows[0]  # an "Outbound" row: the newest round with a status
+        self.assertEqual((neha["status"], neha["last_activity"], neha["notes"], neha["abm_poc"]),
+                         ("Replied", "12/2/2026", "send quote", "Aagam"))
+        ravi = rows[2]
+        self.assertEqual(ravi["notes"], "too costly = 1")  # only edge spaces trimmed
+        self.assertEqual(ravi["also_in"], [])
+        self.assertEqual({r["source"] for r in rows}, {"ABM master sheet", "ABM Outreach sheet"})
+        self.assertEqual(history.lookup("Nobody Ltd"), [])
+        self.assertEqual(history.lookup("Other"), [])  # no partial-name matches
+
+    def test_every_tab_is_searched_including_ones_nobody_listed(self):
+        self.sales_sheet()
+        rows = history.lookup("RRP S4E Innovation Private Limited")
+        self.assertEqual(len(rows), 1)
+        self.assertEqual((rows[0]["tab"], rows[0]["abm_poc"], rows[0]["status"], rows[0]["last_activity"],
+                          rows[0]["notes"]), ("Renewal- Mumbai", "Aagam", "DNP", "12/9/2026", "no pickup"))
+        self.assertNotIn("Leader", {r["tab"] for r in history.lookup("Acme")})
+
+    def test_sales_history_makes_a_company_known_without_researching(self):
+        self.sales_sheet()
+        with mock.patch.object(research, "company_profile") as research_call:
+            known = server.check_company({"name": "Acme", "website": ""})
+        research_call.assert_not_called()
+        self.assertTrue(known["known"])
+        self.assertIsNone(known["company"])
+        self.assertEqual(len(known["history"]), 5)
+        self.assertEqual(server.check_company({"name": "Fresh Co", "website": "fresh.co"}),
+                         {"known": False, "stage": "new"})
+        # a researched company carries its history too
+        self.assertEqual(len(server.add_company({"name": "Acme", "website": "acme.com"})["history"]), 5)
+
+    def test_unreadable_sales_sheet_never_blocks_research(self):
+        with mock.patch.object(history, "configured", return_value=True), \
+             mock.patch.object(sheets, "tab_titles", side_effect=sheets.SheetError("no")), \
+             mock.patch.object(sheets, "read_external", side_effect=sheets.SheetError("no")):
+            self.assertEqual(server.check_company({"name": "Acme", "website": ""}), {"known": False, "stage": "new"})
+            self.assertEqual(server.add_company({"name": "Acme", "website": "acme.com"})["history"], [])
+
+    CLIENT_ROWS = [
+        ["Company", "Sibro CRM Company Name", "Industry", "Sub-industry", "OK to mention"],
+        ["Glow Skin", "", "Beauty", "Skincare", "Yes"],
+        ["Glow Skin", "", "Beauty", "Skincare", "Yes"],
+        ["Pure Hair", "Pure Hair Pvt Ltd", "Beauty", "Haircare", ""],
+        ["Secret Co", "", "Beauty", "Skincare", "No"],
+        ["Bolt Pay", "", "Fintech", "", "Yes"],
+        ["No Industry Ltd", "", "", "", "Yes"],
+    ]
+
+    def client_sheet(self):
+        for target, value in ((clients, "sheet_configured"),):
+            on = mock.patch.object(target, value, return_value=True)
+            on.start(); self.addCleanup(on.stop)
+        read = mock.patch.object(sheets, "read_external", return_value=self.CLIENT_ROWS)
+        read.start(); self.addCleanup(read.stop)
+
+    def test_live_client_sheet_recognises_clients_under_either_name(self):
+        self.client_sheet()
+        self.assertEqual(clients.is_client("PURE HAIR PVT LTD"), "Pure Hair")
+        self.assertEqual(clients.client_info("glow skin"), {"name": "Glow Skin", "sector": "Beauty"})
+        self.assertEqual(clients.is_client("Unknown Brand"), "")
+
+    def test_similar_clients_come_from_the_prospects_industry_with_no_ai_call(self):
+        self.client_sheet()
+        company = {"name": "Newbrand", "website": "newbrand.in", "industry": "Beauty"}
+        with mock.patch.object(research, "generate", side_effect=AssertionError("no AI call")):
+            self.assertEqual(REAL_SIMILAR(company), ["Glow Skin", "Pure Hair"])  # not Secret Co ("No")
+            self.assertEqual(REAL_SIMILAR({**company, "industry": ""}), [])  # never the untagged
+            self.assertEqual(REAL_SIMILAR({**company, "name": "Glow Skin"}), ["Pure Hair"])
+        self.assertEqual(clients.industries(), ["Beauty", "Fintech"])
+
+    def test_industry_is_named_by_the_same_call_that_writes_the_description(self):
+        page = "We sell skincare serums online. " * 10
+        reply = '{"description": "Sells serums.", "industry": "Beauty"}'
+        with mock.patch.object(research, "generate", return_value=reply) as ask:
+            self.assertEqual(research.describe("Acme", page, ["Beauty", "Fintech"]), ("Sells serums.", "Beauty"))
+        self.assertEqual(ask.call_count, 1)
+        reply = '{"description": "Sells serums.", "industry": "Made up"}'
+        with mock.patch.object(research, "generate", return_value=reply):
+            self.assertEqual(research.describe("Acme", page, ["Beauty"])[1], "")  # not on our list
+
+    TEAM = {"teams": [
+        {"team": "West", "states": ["Maharashtra"], "people": [{"name": "W One", "role": "VP"}]},
+        {"team": "South", "states": ["Karnataka"], "people": [{"name": "S One", "role": "VP"},
+                                                             {"name": "S Two", "role": "RM"}]}],
+        "liability": {"team": "Liability", "people": [{"name": "L One", "role": "Liability Sales"}]}}
+
+    def test_state_comes_from_the_website_then_the_cin(self):
+        self.assertEqual(location.from_text("Registered office: 4th Floor, Koramangala, Bengaluru, Karnataka"), "Karnataka")
+        self.assertEqual(location.from_text("Offices in Mumbai and Delhi"), "")  # a tie is not a guess
+        self.assertEqual(location.from_text("We ship from New Delhi, Delhi 110001"), "Delhi")
+        self.assertEqual(location.find("", "U74999MH2016PTC123456"), ("Maharashtra", "", "CIN (registered office)"))
+        self.assertEqual(location.find("", "U32111PN2023PTC226390"), ("Maharashtra", "Pune", "CIN (registered office)"))
+        self.assertEqual(location.find("Kerala", "U74999MH2016PTC123456", "Kochi"), ("Kerala", "Kochi", "website"))
+        self.assertEqual(location.find("", ""), ("", "", ""))
+        self.assertEqual(location.city_from_text("Plot 4, Whitefield, Bangalore 560066, Karnataka", "Karnataka"), "Bengaluru")
+
+    def test_sales_poc_follows_the_assignment_rules(self):
+        def suggest(state, *policies):
+            company = {"state": state, "policies": [{"policy": p, "why": "x"} for p in policies]}
+            with mock.patch.object(sales_poc, "_rules", return_value=self.TEAM):
+                return sales_poc.suggest(company)
+        only_liability = suggest("Karnataka", "Cyber", "Directors and Officers")
+        self.assertEqual([a["team"] for a in only_liability["assignments"]], ["Liability"])
+        property_only = suggest("Karnataka", "Fire")
+        self.assertEqual([p["name"] for p in property_only["assignments"][0]["people"]], ["S One", "S Two"])
+        both = suggest("Maharashtra", "Cyber", "Fire")  # several proposals: several people
+        self.assertEqual([a["team"] for a in both["assignments"]], ["Liability", "West"])
+        unmapped = suggest("Haryana", "Fire")  # no rule: the nearest state's team is used
+        self.assertEqual(unmapped["assignments"], [])  # (the test team has no Delhi)
+        self.assertIn("No sales rule for Haryana", unmapped["notes"][0])
+        team = {**self.TEAM, "nearest": {"Goa": "Maharashtra"}}
+        with mock.patch.object(sales_poc, "_rules", return_value=team):
+            goa = sales_poc.suggest({"state": "Goa", "policies": [{"policy": "Fire"}]})
+        self.assertEqual(goa["assignments"][0]["team"], "West")
+        self.assertIn("nearest is Maharashtra", goa["notes"][0])
+        self.assertIn("State not known", suggest("", "Fire")["notes"][0])
+        self.assertEqual(suggest("", "Cyber")["assignments"][0]["team"], "Liability")  # no state needed
+
+    def test_state_can_be_chosen_and_is_saved_with_the_brief(self):
+        company = server.add_company({"name": "Acme", "website": "acme.com"})
+        with self.assertRaises(server.UserError):
+            server.update_profile({"id": company["id"], "description": "d", "linkedin": "",
+                                   "employees": 30, "state": "Atlantis"})
+        with mock.patch.object(sales_poc, "_rules", return_value=self.TEAM):
+            updated = server.update_profile({"id": company["id"], "description": company["description"],
+                                             "linkedin": company["linkedin"], "employees": 30,
+                                             "state": "Maharashtra"})
+        self.assertEqual(updated["state_source"], "chosen by you")
+        self.assertEqual([a["team"] for a in updated["sales_poc"]["assignments"]], ["Liability", "West"])
+        server.save_brief({"id": company["id"]})
+        row = store.read_briefs()[-1]
+        self.assertEqual(row[store.BRIEF_COLUMNS.index("Location")], "Maharashtra")
+        # a new company gets its Sales POC later, when outreach reaches SAL
+        self.assertEqual(row[store.BRIEF_COLUMNS.index("Sales POC")], "")
+
+    def test_owners_come_from_the_sales_sheet_else_the_rules_and_the_researcher(self):
+        with mock.patch.object(sales_poc, "_rules", return_value={**self.TEAM, "abm_team": ["Ria", "Om"]}):
+            self.sales_sheet()
+            known = server.add_company({"name": "Acme", "website": "acme.com", "abm_poc": "Om"})
+            self.assertEqual(known["abm_poc"], "Aagam, Asha, Atharva")  # the sheets win over the dropdown
+            self.assertEqual(known["abm_source"], "sales sheet")
+            self.assertEqual(known["sales_poc"]["existing"], ["Kiran Rao"])
+            self.assertEqual(known["sales_poc"]["assignments"], [])
+            self.assertEqual(server.sales_poc_text(known), "Kiran Rao")
+            new = server.add_company({"name": "Brand New", "website": "brandnew.in", "abm_poc": "Om"})
+            self.assertEqual((new["abm_poc"], new["abm_source"]), ("Om", "chosen"))
+            self.assertEqual(new["sales_poc"]["existing"], [])
+            self.assertTrue(new["sales_poc"]["assignments"])  # suggested by the rules
+            ignored = server.add_company({"name": "Another", "website": "another.in", "abm_poc": "Stranger"})
+            self.assertNotIn("abm_poc", ignored)
+            self.assertEqual(server.set_abm({"id": ignored["id"], "abm_poc": "Ria"})["abm_poc"], "Ria")
+            with self.assertRaises(server.UserError):
+                server.set_abm({"id": ignored["id"], "abm_poc": "Stranger"})
+
+    def test_policy_text_with_semicolons_inside_a_use_case_round_trips(self):
+        pointers = [{"policy": "Marine", "why": "They ship items; an accident could damage them."},
+                    {"policy": "Directors and Officers", "why": "Investors could sue."},
+                    {"policy": "Fire", "why": ""}]
+        text = insights.policies_text(pointers)
+        self.assertEqual(insights.parse_policies_text(text), pointers)
+        self.assertEqual(insights.parse_policies_text(""), [])
 
     def test_same_company_under_another_name_is_found_by_website(self):
         first = server.add_company({"name": "Happi Planet", "website": "https://www.happi-planet.com/"})

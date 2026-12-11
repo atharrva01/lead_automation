@@ -56,7 +56,7 @@
   textarea { resize:vertical; }
   label.f { display:block; font-size:12.5px; font-weight:600; margin:0 0 5px; color:var(--muted); }
   input[type=checkbox] { width:16px; height:16px; accent-color:var(--accent); cursor:pointer; flex:none; margin:0; }
-  .row { display:grid; grid-template-columns:1.2fr 1fr auto auto; gap:10px; align-items:center; }
+  .row { display:grid; grid-template-columns:1.2fr 1fr auto; gap:10px; align-items:center; }
   button { display:inline-flex; align-items:center; justify-content:center; gap:8px; padding:10px 16px; border-radius:10px;
            border:1px solid transparent; font:inherit; font-weight:600; cursor:pointer; white-space:nowrap;
            background:var(--accent); color:#fff; transition:background .15s, transform .05s; }
@@ -85,7 +85,7 @@
   .co-head .badge { width:42px; height:42px; border-radius:11px; display:grid; place-items:center; color:#fff; font-weight:700; font-size:16px; flex:none; }
   .co-head h2 { margin:0; font-size:17px; }
   .co-head .meta { color:var(--muted); font-size:13px; display:flex; gap:8px; flex-wrap:wrap; margin-top:2px; }
-  .co-head .desc { margin:8px 0 0; }
+  .co-head .desc { margin:8px 0 0; max-width:74ch; }
   .co-head .right { margin-left:auto; display:flex; gap:8px; align-items:center; }
   .chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; align-items:center; }
   .chips .lbl { color:var(--muted); font-size:12.5px; margin-right:2px; }
@@ -122,6 +122,45 @@
 
   .flags { display:flex; flex-wrap:wrap; gap:8px; margin:0 22px; padding-top:14px; }
   .flag { padding:7px 11px; border-radius:10px; font-size:13px; background:var(--accent-soft); color:#3b2a8f; }
+  .hist-body { padding:4px 22px 16px; display:grid; gap:10px; background:#fff; }
+  .hrow { border:1px solid var(--line); border-radius:12px; padding:12px 14px; display:grid; gap:8px; }
+  .hrow .top2 { display:flex; gap:8px 10px; align-items:center; flex-wrap:wrap; }
+  .hrow .date { color:var(--muted); font-size:13px; }
+  .hrow .who2 { margin-left:auto; color:var(--muted); font-size:13px; display:flex; gap:12px; flex-wrap:wrap; }
+  .hrow .who2 b { color:var(--text); font-weight:600; }
+  .hrow .spoke { font-size:13px; color:var(--muted); overflow-wrap:anywhere; }
+  .hrow .notes { background:#f7f8fb; border-radius:8px; padding:8px 10px; font-size:13.5px; white-space:pre-wrap; overflow-wrap:anywhere; }
+  .hrow .src { color:var(--faint); font-size:12px; }
+  .where { color:var(--muted); font-size:12.5px; padding:6px 22px 0; background:#fff; }
+  .steps { display:flex; gap:10px; padding:16px 22px; flex-wrap:wrap; align-items:center; }
+  .stepi { display:flex; gap:8px; align-items:center; color:var(--faint); font-size:13.5px; }
+  .stepi i { width:22px; height:22px; border-radius:50%; border:2px solid var(--line-strong); display:grid; place-items:center; font-style:normal; font-size:11px; font-weight:700; }
+  .stepi.active { color:var(--text); font-weight:600; } .stepi.active i { border-color:var(--accent); border-right-color:transparent; animation:spin .7s linear infinite; }
+  .stepi.done { color:var(--ok); } .stepi.done i { background:var(--ok); border-color:var(--ok); color:#fff; }
+  .stepi + .stepi::before { content:""; width:28px; height:2px; background:var(--line-strong); margin-right:2px; }
+  .step { padding:22px; display:grid; gap:12px; }
+  .step h2 { margin:0; font-size:17px; } .step .desc { margin:0; color:var(--muted); }
+  .step .row { grid-template-columns:minmax(160px, 260px) auto; justify-content:start; }
+  .tablewrap[hidden] { display:none; }
+  .saved-head .grow { margin-left:auto; }
+  .history { margin:0; border-bottom:1px solid var(--line); background:#fff; font-size:13px; }
+  .history summary { padding:11px 22px; background:var(--warn-soft); color:var(--warn); }
+  .history summary { cursor:pointer; display:flex; gap:10px; align-items:baseline; flex-wrap:wrap; list-style:none; }
+  .history summary::-webkit-details-marker { display:none; }
+  .history summary::before { content:"▸"; font-size:11px; }
+  .history[open] summary::before { content:"▾"; }
+  .history .gist { color:var(--text); opacity:.75; }
+      .pills { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-top:8px; }
+  .owners { display:grid; grid-template-columns:1fr 1fr; gap:14px 24px; padding:14px 22px; border-bottom:1px solid var(--line); background:#fbfbfe; }
+  .own select { padding:6px 10px; max-width:240px; }
+  .lbl { color:var(--muted); font-size:11.5px; font-weight:600; text-transform:uppercase; letter-spacing:.05em; margin-bottom:4px; }
+  .stack { display:grid; gap:3px; }
+  .fine { color:var(--muted); font-size:12.5px; }
+  .policies button.link { justify-self:start; padding:0; }
+  .fine.pad { padding:0 22px 14px; }
+  .info { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.5fr); gap:14px 24px; padding:16px 22px 12px; }
+  .who { display:flex; gap:8px; align-items:center; white-space:nowrap; }
+  .who select { width:auto; min-width:170px; padding:6px 10px; }
   .flag.warn { background:var(--warn-soft); color:var(--warn); }
   .prio { display:inline-flex; align-items:center; gap:6px; padding:3px 10px; border-radius:999px; font-size:12px; font-weight:700; }
   .prio.High { background:#fde8e8; color:#b42318; }
@@ -131,8 +170,8 @@
   .facts dt { color:var(--muted); font-size:12.5px; padding-top:2px; }
   .facts dd { margin:0; }
   .policies { display:grid; gap:6px; }
-  .policy { display:flex; gap:8px; align-items:baseline; }
-  .policy b { font-weight:600; white-space:nowrap; }
+  .policy { display:grid; grid-template-columns:150px 1fr; gap:4px 12px; align-items:baseline; }
+  .policy b { font-weight:600; }
   .policy span { color:var(--muted); font-size:13px; }
   .bulk { margin-top:14px; display:grid; gap:10px; }
   .bulk-list { display:grid; gap:4px; font-size:13px; }
@@ -155,7 +194,7 @@
   th { position:sticky; top:0; background:#fafbfd; text-align:left; font-size:11.5px; font-weight:600; color:var(--muted);
        text-transform:uppercase; letter-spacing:.05em; padding:10px 16px; border-bottom:1px solid var(--line); white-space:nowrap; }
   td { padding:10px 16px; border-bottom:1px solid var(--line); white-space:nowrap; vertical-align:top; }
-  td.wrap { white-space:normal; min-width:260px; max-width:440px; }
+  td.wrap { white-space:normal; min-width:260px; max-width:440px; overflow-wrap:anywhere; }
   tr.first td { border-top:1px solid var(--line-strong); }
   tbody tr:first-child td { border-top:0; }
   tr.fresh td { animation:flash 2.4s ease-out; }
@@ -180,8 +219,12 @@
     .row input { grid-column:span 2; }
     .counts { display:none; }
     .co-head { flex-wrap:wrap; }
-    .co-head .right { margin-left:0; }
-    .edit .two, #funding { grid-template-columns:1fr; }
+    .co-head .right { margin-left:0; flex-basis:100%; order:3; }
+    .edit .two, #funding, .owners, .info { grid-template-columns:1fr; }
+    .policy { grid-template-columns:1fr; }
+    .step .row { grid-template-columns:1fr; }
+    .hrow .who2 { margin-left:0; }
+    .saved-head input { margin-left:0; width:100%; }
     main, .top .in { padding-left:16px; padding-right:16px; }
   }
 </style>
@@ -207,31 +250,16 @@
 <main>
   <form class="card box" id="add">
     <h1>Look up a company</h1>
-    <p>Get a short brief with similar clients, or find the right people and their contacts.</p>
+    <p>We check our client list first, then earlier outreach. A new company gets a short brief.</p>
     <div class="row">
       <input id="name" required placeholder="Company name" aria-label="Company name" autocomplete="off">
       <input id="website" required placeholder="Website, e.g. acme.com" aria-label="Website" autocomplete="off">
-      <button type="button" class="ghost" id="getBrief"><svg class="i"><use href="#i-doc"/></svg>Get brief</button>
-      <button type="submit" id="findContacts"><svg class="i"><use href="#i-users"/></svg>Find contacts</button>
+      <button type="submit" id="check"><svg class="i"><use href="#i-doc"/></svg>Check company</button>
     </div>
     <div class="extras">
-      <label style="display:flex; gap:6px; align-items:center; cursor:pointer"><input type="checkbox" id="funded"> Raised funding recently</label>
       <button type="button" class="link" id="fromInbox" hidden>Next from inbox</button>
-      <button type="button" class="link" id="bulkToggle">Brief many companies at once</button>
     </div>
-    <div class="bulk" id="bulk" hidden>
-      <textarea id="bulkText" rows="5" placeholder="One company per line: name, website&#10;Acme, acme.com&#10;Globex, globex.io"></textarea>
-      <div style="display:flex; gap:12px; align-items:center; flex-wrap:wrap">
-        <button type="button" id="bulkGo">Get briefs</button>
-        <label style="display:flex; gap:6px; align-items:center; color:var(--muted); font-size:13px; cursor:pointer">
-          <input type="checkbox" id="bulkRedo"> Also redo companies we already know (clients, prospects, briefs)</label>
-      </div>
-      <div class="bulk-list" id="bulkList"></div>
-    </div>
-    <div id="funding" hidden>
-      <input id="round" placeholder="Round, e.g. Series A" aria-label="Funding round">
-      <input id="source" placeholder="Source link" aria-label="Source link">
-    </div>
+    <select id="abm" hidden aria-hidden="true"><option value="">Choose your name</option></select>
   </form>
 
   <div id="result"></div>
@@ -243,10 +271,11 @@
         <button class="on" data-view="prospects">Contacts <span id="nProspects"></span></button>
         <button data-view="briefs">Briefs <span id="nBriefs"></span></button>
       </div>
-      <input id="filter" placeholder="Search saved…" aria-label="Search saved rows">
-      <button class="ghost" id="slack" title="Post a summary of saved leads to Slack">Send summary to Slack</button>
+      <input id="filter" placeholder="Search saved…" aria-label="Search saved rows" hidden>
+      <button class="ghost" id="slack" title="Post a summary of saved leads to Slack" hidden>Send summary to Slack</button>
+      <button class="link grow" id="savedToggle" type="button">Show saved</button>
     </div>
-    <div class="tablewrap"><table id="table"></table></div>
+    <div class="tablewrap" id="tablewrap" hidden><table id="table"></table></div>
   </section>
 </main>
 
@@ -310,79 +339,172 @@ async function busy(button, label, work) {
   finally { button.classList.remove("busy"); button.innerHTML = html; button.disabled = false; }
 }
 
+function showSteps(done) {
+  const names = ["Client list", "Earlier outreach", "New company brief"];
+  const box = el("div", "card steps");
+  names.forEach((n, i) => {
+    const d = el("div", "stepi " + (i < done ? "done" : i === done || (done === 0 && i === 1) ? "active" : ""));
+    d.append(el("i", "", i < done ? "✓" : String(i + 1)), el("span", "", n));
+    box.append(d);
+  });
+  $("result").replaceChildren(box);
+}
 function showStatus(text) {
   $("result").replaceChildren(Object.assign(el("div", "card status busy"), {textContent: text}));
 }
 
 /* ---------- the two buttons ---------- */
-$("funded").onchange = () => $("funding").hidden = !$("funded").checked;
 
-async function research() {
-  return api("/api/company", {
-    name: $("name").value, website: $("website").value, funded: $("funded").checked,
-    round: $("round").value, source: $("source").value
-  });
+let INDUSTRIES = [];
+// Who is researching: remembered in this browser, saved with the company as its ABM POC.
+(async () => {
+  try {
+    const r = await fetch("/api/team"); const t = await r.json();
+    INDUSTRIES = t.industries || [];
+    (t.abm || []).forEach(n => { const o = el("option", "", n); o.value = n; $("abm").append(o); });
+    $("abm").value = localStorage.getItem("abm") || "";
+  } catch (e) { /* the card still works without the list */ }
+})();
+$("abm").onchange = () => localStorage.setItem("abm", $("abm").value);
+
+async function research(who) {
+  return api("/api/company", {name: $("name").value, website: $("website").value, funded: false,
+                              round: "", source: "", abm_poc: who || ""});
 }
 
-// Both buttons first check what we already know: our client list, the sheet and
-// earlier research. Only unknown companies (or "Research again") are researched.
-function start(kind, fresh = false) {
-  if (!$("add").reportValidity()) return;
-  const button = kind === "brief" ? $("getBrief") : $("findContacts");
-  busy(button, "Working…", async () => {
-    mode = kind; extra = [];
-    if (!fresh) {
-      showStatus("Checking what we already have…");
-      const k = await api("/api/check", {name: $("name").value, website: $("website").value});
-      if (!k) return $("result").replaceChildren();
-      if (k.known) return showKnown(kind, k);
-    }
-    showStatus(kind === "brief" ? "Reading the website and matching similar clients…"
-                                : "Reading the website and finding the company size…");
-    const c = await research();
-    if (!c) return $("result").replaceChildren();
-    company = c;
-    if (kind === "brief") await saveBrief(); else await searchPeople();
+// Step 1: our client list. Step 2: earlier outreach (both sales sheets). Step 3: only a new
+// company is researched, after we know who is researching it.
+$("add").onsubmit = e => {
+  e.preventDefault();
+  busy($("check"), "Checking…", async () => {
+    mode = "brief"; extra = [];
+    showSteps(0);
+    const k = await api("/api/check", {name: $("name").value, website: $("website").value});
+    if (!k) return $("result").replaceChildren();
+    if (k.known) return showKnown(k);
+    askWho();
   });
+};
+
+function askWho() {
+  const name = $("name").value.trim();
+  const card = el("div", "card step");
+  card.append(el("h2", "", name),
+              el("p", "desc", "New company: not in our client list and no earlier outreach found. Who is researching it?"));
+  const pick = el("select");
+  [...$("abm").options].forEach(o => pick.append(Object.assign(el("option", "", o.textContent), {value: o.value})));
+  pick.value = localStorage.getItem("abm") || "";
+  const go = el("button", "", "Research " + name);
+  go.onclick = () => {
+    if (!pick.value) return toast("Choose who is researching.", "error");
+    localStorage.setItem("abm", pick.value);
+    busy(go, "Researching…", () => researchNew(pick.value));
+  };
+  const row = el("div", "row"); row.append(pick, go);
+  card.append(row);
+  $("result").replaceChildren(card);
 }
-$("getBrief").onclick = () => start("brief");
-$("add").onsubmit = e => { e.preventDefault(); start("contacts"); };
+
+async function researchNew(who) {
+  mode = "brief";
+  showSteps(2);
+  const c = await research(who);
+  if (!c) return $("result").replaceChildren();
+  company = c;
+  await saveBrief();
+}
 
 function knownLines(k) {
   const lines = [];
   if (k.client) lines.push(`Already our client${k.client.sector ? " (" + k.client.sector + ")" : ""}`);
   if (k.contacts) lines.push(`Already prospected: ${k.contacts} contact${k.contacts > 1 ? "s" : ""} saved`);
   if (k.brief_date) lines.push(`Brief saved on ${k.brief_date}`);
+  if ((k.history || []).length) lines.push(`Previously contacted: ${k.history.length} earlier sales row${k.history.length > 1 ? "s" : ""}`);
   if (!k.contacts && !k.brief_date && k.company) lines.push("Researched before (not saved to the sheet yet)");
   return lines;
 }
 
-function showKnown(kind, k) {
+// "Previously contacted": earlier sales rows, newest first, with notes exactly as written.
+const STATES = ["Andhra Pradesh", "Assam", "Bihar", "Chhattisgarh", "Delhi", "Goa", "Gujarat", "Haryana", "Himachal Pradesh", "Jammu and Kashmir", "Jharkhand", "Karnataka", "Kerala", "Madhya Pradesh", "Maharashtra", "Odisha", "Punjab", "Rajasthan", "Tamil Nadu", "Telangana", "Uttar Pradesh", "Uttarakhand", "West Bengal", "Chandigarh"];
+
+function historyBlock(rows, open) {
+  const box = document.createElement("details");
+  box.className = "history";
+  box.open = !!open;
+  const first = rows[0];
+  const places = [...new Set(rows.map(r => r.source))];
+  const sum = document.createElement("summary");
+  sum.append(el("b", "", `Previously contacted · ${rows.length} ${rows.length > 1 ? "rows" : "row"}`));
+  const gist = [(first.status || first.meeting_date) && "latest: " + (first.status || first.meeting_date)].filter(Boolean).join("");
+  if (gist) sum.append(el("span", "gist", gist));
+  box.append(sum);
+  const body = el("div", "hist-body");
+  body.append(el("div", "where", places.length > 1 ? `Found in both sheets: ${places.join(" and ")}` : `Found in: ${places[0]}`));
+  rows.forEach(r => {
+    const item = el("div", "hrow");
+    const top = el("div", "top2");
+    const state = r.status || r.reached;
+    if (state) top.append(el("span", "pill " + (/lost|not/i.test(state) ? "none" : /sal|won|meeting/i.test(state) ? "ok" : "warn"), state));
+    const date = r.meeting_date || r.last_activity;
+    if (date) top.append(el("span", "date", date));
+    const who = el("span", "who2");
+    if (r.abm_poc) { const a = el("span", "", "ABM "); a.append(el("b", "", r.abm_poc)); who.append(a); }
+    if (r.sales_poc) { const a = el("span", "", "Sales "); a.append(el("b", "", r.sales_poc)); who.append(a); }
+    top.append(who);
+    item.append(top);
+    const spoke = [r.contact, r.designation, r.email, r.phone].filter(Boolean).join(" · ");
+    if (spoke) item.append(el("div", "spoke", "Spoke to " + spoke));
+    const notes = [r.notes, r.notes_2].filter(Boolean).join("\n");
+    if (notes) item.append(el("div", "notes", notes));
+    const extra = [r.last_activity && r.meeting_date && "Last outreach: " + r.last_activity, r.policy && "Policy: " + r.policy, r.location && "Location: " + r.location].filter(Boolean).join(" · ");
+    if (extra) item.append(el("div", "spoke", extra));
+    if (/^https?:/.test(r.meeting_link)) { const d = el("div", "spoke"); d.append(linkTo("Meeting link", r.meeting_link)); item.append(d); }
+    item.append(el("div", "src", `${r.source} · ${r.tab}` + ((r.also_in || []).length ? ` (also in ${r.also_in.join(", ")})` : "")));
+    body.append(item);
+  });
+  box.append(body);
+  return box;
+}
+
+function showKnown(k) {
+  if (k.stage === "client") {
+    const who = k.client.name;
+    const card = el("div", "card");
+    const head = el("div", "co-head");
+    const body = el("div"); body.style.flex = "1";
+    body.append(el("h2", "", who),
+                el("p", "desc", `${who} is already our client${k.client.sector ? ", in " + k.client.sector : ""}. Nothing to research.`));
+    const right = el("div", "right");
+    right.append(el("span", "pill warn", "Our client"));
+    head.append(badge(who), body, right);
+    card.append(head);
+    return $("result").replaceChildren(card);
+  }
   if (k.company) {
     company = k.company;
     company.known = k;
     draw();
-    toast("Already known: showing saved data. Nothing was searched again.");
+    toast(k.stage === "contacted" ? "We have already reached out to them." : "Researched before: showing saved data.");
     return;
   }
-  // Our client, but nothing else saved about them.
+  const who = $("name").value.trim();
   const card = el("div", "card");
   const head = el("div", "co-head");
   const body = el("div"); body.style.flex = "1";
-  body.append(el("h2", "", k.client.name),
-              el("p", "desc", `${k.client.name} is already our client${k.client.sector ? ", in " + k.client.sector : ""}. Nothing else is saved about them, so nothing was searched.`));
-  const again = el("button", "ghost", kind === "brief" ? "Get a brief anyway" : "Find contacts anyway");
-  again.onclick = () => start(kind, true);
-  const right = el("div", "right"); right.append(el("span", "pill warn", "Our client"), again);
-  head.append(badge(k.client.name), body, right);
-  card.append(head);
+  body.append(el("h2", "", who), el("p", "desc", "We have reached out to this company before. Details are below."));
+  const again = el("button", "ghost", "Get a brief anyway");
+  again.onclick = () => busy(again, "Researching…", () => researchNew(localStorage.getItem("abm") || ""));
+  const right = el("div", "right");
+  right.append(el("span", "pill plain", "Already contacted"), again);
+  head.append(badge(who), body, right);
+  card.append(head, historyBlock(k.history, true));
   $("result").replaceChildren(card);
 }
 
 async function saveBrief() {
   const r = await api("/api/brief/save", {id: company.id});
   draw();
-  if (r) { toast(`Brief saved for ${company.name}.`); await load("briefs", company.name); setView("briefs"); }
+  if (r) { toast(`Brief saved for ${company.name}.`); load("briefs", company.name); }
 }
 
 async function searchPeople() {
@@ -398,35 +520,43 @@ function draw() {
   const c = company;
   const card = el("div", "card");
 
-  // Company header
+  const k = c.known;
+  const hist = (k && k.history) || c.history || [];
+  const al = c.already || {};
+
+  // Header: name, one line of facts, status pills, description
   const head = el("div", "co-head");
-  const body = el("div"); body.style.flex = "1";
+  const body = el("div"); body.style.flex = "1"; body.style.minWidth = "0";
   body.append(el("h2", "", c.name));
   const meta = el("div", "meta");
-  if (/^https?:/.test(c.website)) meta.append(linkTo(c.website.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, ""), c.website));
-  if (/^https?:/.test(c.linkedin)) meta.append("·", linkTo("LinkedIn", c.linkedin));
   const size = SIZES.filter(([n]) => n && n <= c.employees).pop();
-  meta.append("·", el("span", "", size ? size[1] + " employees" : "size not known"), "·", el("span", "", c.trigger));
-  body.append(meta, el("p", "desc", c.description || "No description found."));
+  const place = [c.city, c.state].filter(Boolean).join(", ");
+  const bits = [];
+  if (/^https?:/.test(c.website)) bits.push(linkTo(c.website.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, ""), c.website));
+  if (/^https?:/.test(c.linkedin)) bits.push(linkTo("LinkedIn", c.linkedin));
+  bits.push(el("span", "", place || "NA"));
+  if (size) bits.push(el("span", "", size[1] + " employees"));
+  if (mode === "contacts") bits.push(el("span", "", c.trigger));
+  bits.forEach((b, i) => { if (i) meta.append("·"); meta.append(b); });
+  body.append(meta);
 
-  // Facts: similar clients, policies, funding
-  const facts = el("dl", "facts");
-  const fact = (label, value) => { facts.append(el("dt", "", label)); const dd = el("dd"); dd.append(value); facts.append(dd); };
-  const chips = el("div", "chips"); chips.style.marginTop = "0";
-  (c.similar_clients || []).forEach(n => chips.append(el("span", "chip", n)));
-  if (!(c.similar_clients || []).length) chips.append(el("span", "dash", c.clients_note || "none found"));
-  fact("Similar clients", chips);
-  const pol = el("div", "policies");
-  (c.policies || []).forEach(p => { const r = el("div", "policy"); r.append(el("b", "", p.policy), el("span", "", p.why)); pol.append(r); });
-  if (!(c.policies || []).length) pol.append(el("span", "dash", c.policies_note || "none picked"));
-  fact("Policy pointers", pol);
-  if (c.funding) fact("Funding", el("span", "", c.funding));
-  if (c.cin) fact("CIN", el("span", "", c.cin));
-  body.append(facts);
+  const pills = el("div", "pills");
+  if ((k && k.client) || c.is_client) pills.append(el("span", "pill warn", "Our client"));
+  const contactsSaved = k ? k.contacts : al.contacts;
+  const briefDate = k ? k.brief_date : al.brief_date;
+  if (contactsSaved) pills.append(el("span", "pill plain", `Already prospected: ${contactsSaved} contact${contactsSaved > 1 ? "s" : ""}`));
+  if (briefDate) pills.append(el("span", "pill plain", `Brief saved ${briefDate}`));
+  if (k) {
+    const again = el("button", "link", "Research again");
+    again.title = "Read the website and match clients and policies again";
+    again.onclick = () => busy(again, "Researching…", () => researchNew(c.abm_poc || localStorage.getItem("abm") || ""));
+    pills.append(again);
+  }
+  if (pills.childNodes.length) body.append(pills);
+  body.append(el("p", "desc", c.description || "No description found."));
 
   const right = el("div", "right");
-  if ((c.known && c.known.client) || c.is_client) right.append(el("span", "pill warn", "Our client"));
-  if (c.priority) {
+  if (c.priority && mode === "contacts") {
     const pr = el("span", "prio " + c.priority, c.priority + " priority");
     pr.title = (c.priority_why || []).join(", ") || "No strong signals";
     right.append(pr);
@@ -440,22 +570,81 @@ function draw() {
   const editBtn = el("button", "link", "Edit"); right.append(editBtn);
   head.append(badge(c.name), body, right);
   card.append(head);
-  const flags = el("div", "flags");
-  const k = c.known;
-  if (k) {
-    knownLines(k).forEach((t, i) => flags.append(el("div", "flag" + (i === 0 && k.client ? " warn" : ""), t)));
-    const again = el("button", "link", "Research again");
-    again.title = "Read the website and match clients and policies again";
-    again.onclick = () => start(mode, true);
-    flags.append(again);
+
+  // Earlier conversations (collapsed: the summary line is enough most of the time)
+  if (hist.length) card.append(historyBlock(hist, true));
+
+  // Owners: who has this company, or who should get it
+  const owners = el("div", "owners");
+  const own = (label, node) => { const d = el("div", "own"); d.append(el("div", "lbl", label), node); owners.append(d); };
+  const sp = c.sales_poc || {};
+  const spBox = el("div", "stack");
+  if ((sp.existing || []).length) {
+    spBox.append(el("span", "", sp.existing.join(", ")), el("span", "fine", "already in the sales sheet"));
   } else {
-    if (c.is_client) flags.append(el("div", "flag warn", `${c.is_client} is already our client.`));
-    const al = c.already || {};
-    if (mode === "contacts" && al.contacts) flags.append(el("div", "flag", `Already prospected: ${al.contacts} contacts saved earlier. Saving again replaces them (follow-up statuses are kept).`));
-    if (al.brief_date) flags.append(el("div", "flag", mode === "brief"
-      ? `Replaced the brief saved on ${al.brief_date}.` : `A brief was saved on ${al.brief_date}.`));
+    (sp.assignments || []).forEach(a => {
+      const r = el("div");
+      r.append(el("b", "", a.people.map(p => p.name).join(" or ")),
+               el("span", "fine", ` · ${a.team}${a.people.length > 1 ? ", either one" : ""} · ${a.why}`));
+      r.title = a.people.map(p => `${p.name}, ${p.role}`).join("\n");
+      spBox.append(r);
+    });
+    (sp.notes || []).forEach(n => spBox.append(el("span", "fine", n)));
   }
-  if (flags.childNodes.length) card.prepend(flags);
+  // Sales assignment is the last step: only once outreach has reached SAL (or the sheet already names someone).
+  const atSal = hist.some(r => /\bSAL\b/i.test(r.status || ""));
+  if (atSal || (sp.existing || []).length || mode === "contacts") own(atSal && !(sp.existing || []).length ? "Sales POC (assign now: reached SAL)" : "Sales POC", spBox);
+  {
+    const box = el("div", "stack"); box.style.cssText = "display:flex;gap:10px;align-items:baseline;flex-wrap:wrap";
+    const fromSheet = c.abm_source === "sales sheet";
+    box.append(el("span", "", c.abm_poc || "Not chosen"));
+    if (fromSheet) box.append(el("span", "fine", "from the sales sheet"));
+    else {
+      const change = el("button", "link", "change"); change.type = "button"; change.style.cssText = "justify-self:start;padding:0";
+      change.onclick = () => {
+        const abm = el("select");
+        [...$("abm").options].forEach(o => abm.append(Object.assign(el("option", "", o.textContent), {value: o.value})));
+        abm.value = c.abm_poc || "";
+        abm.onchange = async () => { if (!abm.value) return; const u = await api("/api/abm", {id: c.id, abm_poc: abm.value}); if (u) { company = u; toast("ABM POC set to " + abm.value + "."); draw(); } };
+        box.replaceChildren(abm);
+      };
+      box.append(change);
+    }
+    own("ABM POC", box);
+  }
+  card.append(owners);
+
+  // What to pitch: similar clients and policy pointers
+  const info = el("div", "info");
+  const block = (label, node) => { const d = el("div"); d.append(el("div", "lbl", label), node); info.append(d); };
+  const chips = el("div", "chips"); chips.style.marginTop = "0";
+  (c.similar_clients || []).forEach(n => chips.append(el("span", "chip", n)));
+  if (!(c.similar_clients || []).length) chips.append(el("span", "dash", c.clients_note || "none found"));
+  block("Similar clients", chips);
+  const pol = el("div", "policies");
+  const picked = c.policies || [];
+  picked.forEach((p, i) => {
+    const r = el("div", "policy" + (i >= 2 ? " more" : ""));
+    r.append(el("b", "", p.policy), el("span", "", p.why));
+    if (i >= 2) r.hidden = true;
+    pol.append(r);
+  });
+  if (picked.length > 2) {
+    const toggle = el("button", "link", `Show ${picked.length - 2} more`);
+    toggle.type = "button";
+    toggle.onclick = () => {
+      const open = toggle.dataset.open !== "1";
+      pol.querySelectorAll(".more").forEach(r => r.hidden = !open);
+      toggle.dataset.open = open ? "1" : "0";
+      toggle.textContent = open ? "Show less" : `Show ${picked.length - 2} more`;
+    };
+    pol.append(toggle);
+  }
+  if (!picked.length) pol.append(el("span", "dash", c.policies_note || "none picked"));
+  block("Policy pointers", pol);
+  card.append(info);
+  const fine = [c.funding && "Funding: " + c.funding, c.cin && "CIN: " + c.cin].filter(Boolean);
+  if (fine.length) card.append(el("div", "fine pad", fine.join("  ·  ")));
 
   // Edit form (hidden until "Edit")
   const edit = el("div", "edit");
@@ -466,14 +655,20 @@ function draw() {
   SIZES.forEach(([v, t]) => { const o = el("option", "", v ? t + " employees" : t); o.value = v; sel.append(o); });
   sel.value = size ? size[0] : "";
   const f = (label, input) => { const w = el("div"); w.append(el("label", "f", label), input); return w; };
-  const two = el("div", "two"); two.append(f("LinkedIn page", li), f("Company size", sel));
+  const st = el("select");
+  ["", ...STATES].forEach(n => { const o = el("option", "", n || "State not known"); o.value = n; st.append(o); });
+  st.value = c.state || "";
+  const ind = el("select");
+  ["", ...INDUSTRIES].forEach(n => { const o = el("option", "", n || "Industry not known"); o.value = n; ind.append(o); });
+  ind.value = c.industry || "";
+  const two = el("div", "two"); two.append(f("LinkedIn page", li), f("Company size", sel), f("State", st), f("Industry (for similar clients)", ind));
   const saveEdit = el("button", "", mode === "brief" ? "Save and update brief" : "Save and search again");
   saveEdit.style.justifySelf = "start";
   edit.append(f("Description", desc), two, saveEdit);
   card.append(edit);
   editBtn.onclick = () => { edit.hidden = !edit.hidden; };
   saveEdit.onclick = () => busy(saveEdit, "Saving…", async () => {
-    const u = await api("/api/profile", {id: c.id, description: desc.value, linkedin: li.value, employees: sel.value});
+    const u = await api("/api/profile", {id: c.id, description: desc.value, linkedin: li.value, employees: sel.value, state: st.value, industry: ind.value});
     if (!u) return;
     company = u;
     if (mode === "brief") await saveBrief(); else await searchPeople();
@@ -625,7 +820,15 @@ async function load(which, highlight) {
   count("cBriefs", data.briefs.rows.length, "brief");
 }
 
+function setSaved(open) {
+  $("tablewrap").hidden = !open;
+  $("filter").hidden = !open; $("slack").hidden = !open;
+  $("savedToggle").textContent = open ? "Hide saved" : "Show saved";
+}
+$("savedToggle").onclick = () => setSaved($("tablewrap").hidden);
+
 function setView(v) {
+  setSaved(true);
   view = v;
   document.querySelectorAll(".seg button").forEach(b => b.classList.toggle("on", b.dataset.view === v));
   renderTable();
@@ -644,7 +847,7 @@ function renderTable() {
   let list = q ? rows.filter(r => r.join(" ").toLowerCase().includes(q)) : rows;
   const t = $("table"); t.replaceChildren();
   const heads = view === "briefs"
-    ? ["Company", "Priority", "Brief", "Policy pointers", "Similar clients", "Funding", "Saved"]
+    ? ["Company", "Priority", "Brief", "Policy pointers", "Similar clients", "Owners", "Funding", "Saved"]
     : ["Company", "Priority", "Person", "Email", "Phone", "Follow-up"];
   const hr = t.createTHead().insertRow(); heads.forEach(h => hr.append(el("th", "", h)));
   const tb = t.createTBody();
@@ -679,10 +882,14 @@ function renderTable() {
       cell().append(prioBadge(r[col("Priority")]));
       const b = cell(); b.className = "wrap"; b.textContent = r[col("Brief")];
       const pc = cell(); pc.className = "wrap";
-      const pols = (r[col("Policy pointers")] || "").split(";").map(x => x.trim()).filter(Boolean);
+      // A use case can contain ";", so a new policy starts only at "Name: ".
+      const pols = (r[col("Policy pointers")] || "").split(/;\s*(?=[A-Z][A-Za-z' ]{2,40}:\s)/).map(x => x.trim()).filter(Boolean);
       if (pols.length) pols.forEach(x => { const [name, ...why] = x.split(":"); const d = el("div", "policy"); d.append(el("b", "", name)); d.title = why.join(":").trim(); pc.append(d); });
       else pc.append(el("span", "dash", "—"));
       const sc = cell(); sc.className = "wrap"; sc.style.minWidth = "160px"; sc.textContent = r[col("Similar clients")] || "—";
+      const ow = cell(); ow.className = "wrap"; ow.style.minWidth = "150px";
+      const owners = [r[col("Sales POC")] && "Sales: " + r[col("Sales POC")], r[col("ABM POC")] && "ABM: " + r[col("ABM POC")]].filter(Boolean);
+      if (owners.length) owners.forEach(x => ow.append(el("div", "", x))); else ow.append(el("span", "dash", "—"));
       const fd = cell(); fd.className = "wrap"; fd.style.minWidth = "140px"; fd.textContent = r[col("Funding details")] || "—";
       const d = cell(); d.className = "dash"; d.textContent = r[col("Date")];
     } else {
@@ -721,45 +928,6 @@ async function reopen(name, as) {
   $("result").scrollIntoView({behavior: "smooth", block: "start"});
 }
 
-/* ---------- many briefs at once ---------- */
-$("bulkToggle").onclick = () => { $("bulk").hidden = !$("bulk").hidden; if (!$("bulk").hidden) $("bulkText").focus(); };
-$("bulkGo").onclick = () => busy($("bulkGo"), "Working…", async () => {
-  const lines = $("bulkText").value.split("\n").map(l => l.trim()).filter(Boolean);
-  if (!lines.length) return toast("Add one company per line: name, website", "error");
-  if (lines.length > 50) return toast("Up to 50 companies at a time.", "error");
-  const out = $("bulkList"); out.replaceChildren();
-  const rows = lines.map(line => {
-    const parts = line.split(/\s*[,\t|]\s*/);
-    const website = parts.find(p => /\.[a-z]{2,}/i.test(p) && !/\s/.test(p)) || "";
-    const name = parts.filter(p => p !== website).join(" ").trim();
-    const d = el("div"); d.append(el("span", "pill none", "waiting"), el("span", "", name || line));
-    out.append(d);
-    return {name, website, d};
-  });
-  let done = 0, skipped = 0, failed = 0;
-  for (const r of rows) {
-    const set = (cls, text) => r.d.firstChild.replaceWith(el("span", "pill " + cls, text));
-    if (!r.name || !r.website) { set("warn", "needs name and website"); failed++; continue; }
-    set("plain", "checking…");
-    const k = await api("/api/check", {name: r.name, website: r.website});
-    if (!k) { set("warn", "failed"); failed++; continue; }
-    if (k.known && !$("bulkRedo").checked) {
-      set("none", "already known"); r.d.append(el("span", "dash", knownLines(k).join(" · "))); skipped++; continue;
-    }
-    set("plain", "working…");
-    const c = await api("/api/company", {name: r.name, website: r.website, funded: false, round: "", source: ""});
-    if (!c) { set("warn", "failed"); failed++; continue; }
-    if (c.already && c.already.brief_date && !$("bulkRedo").checked) { set("none", "already had a brief"); skipped++; continue; }
-    const saved = await api("/api/brief/save", {id: c.id});
-    if (!saved) { set("warn", "not saved"); failed++; continue; }
-    set("ok", "✓ " + (c.priority || "saved"));
-    r.d.append(el("span", "dash", (c.policies || []).map(p => p.policy).join(", ")));
-    done++;
-  }
-  toast(`Briefs: ${done} saved, ${skipped} skipped, ${failed} failed.`);
-  await load("briefs"); setView("briefs");
-});
-
 /* ---------- Slack ---------- */
 $("slack").onclick = () => busy($("slack"), "Sending…", async () => {
   const r = await api("/api/slack/summary", {});
@@ -775,16 +943,17 @@ async function loadInbox() {
   $("fromInbox").hidden = !info.pending;
   $("fromInbox").title = info.pending ? `Next up: ${info.next}` : "";
 }
-$("fromInbox").onclick = () => busy($("fromInbox"), "Working…", async () => {
-  mode = "contacts"; extra = [];
-  showStatus("Researching the next company from the inbox…");
-  const c = await api("/api/inbox/next", {});
-  if (!c) return $("result").replaceChildren();
-  company = c;
-  $("name").value = c.name; $("website").value = c.website;
-  await searchPeople();
+$("fromInbox").onclick = async () => {
+  const r = await fetch("/api/inbox").catch(() => null);
+  if (!r || !r.ok) return;
+  const info = await r.json();
+  if (!info.pending) return;
+  $("name").value = info.next; $("website").value = info.website || "";
+  if (!$("website").value) return toast(`${info.next} has no website in the inbox row. Add it and try again.`, "error");
+  await api("/api/inbox/done", {});   // mark the row, then run the normal check
   loadInbox();
-});
+  $("add").requestSubmit();
+};
 
 load("prospects");
 load("briefs");

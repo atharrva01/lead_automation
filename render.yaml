@@ -31,8 +31,17 @@ services:
         sync: false
       - key: SLACK_WEBHOOK_URL
         sync: false
+      # Read-only sheets shared with the service account: sales history and the client list.
+      - key: SALES_SHEET_ID
+        sync: false
+      - key: OUTREACH_SHEET_ID
+        sync: false
+      - key: CLIENTS_SHEET_ID
+        sync: false
       # Upload these two as Secret Files (Environment → Secret Files) with these names.
       - key: GOOGLE_SERVICE_ACCOUNT_FILE
         value: /etc/secrets/service-account.json
+      - key: SALES_TEAM_FILE
+        value: /etc/secrets/sales_team.json
       - key: CLIENTS_FILE
         value: /etc/secrets/clients.json
