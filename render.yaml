@@ -2,7 +2,7 @@
 # Values marked sync: false are typed into the Render dashboard, never stored here.
 services:
   - type: web
-    name: lead-desk
+    name: Bima Bridge
     runtime: python
     plan: free
     buildCommand: pip install -r requirements.txt

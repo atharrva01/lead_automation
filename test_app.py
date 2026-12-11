@@ -768,7 +768,7 @@ class LoginTest(unittest.TestCase):
     def request(self, path, data=None, cookie="", content_type="application/x-www-form-urlencoded"):
         import http.client
         conn = http.client.HTTPConnection(*self.server.server_address)
-        headers = {"Cookie": cookie, "Host": "lead-desk.onrender.com"}
+        headers = {"Cookie": cookie, "Host": "lead-desk-pafc.onrender.com"}
         if data is not None:
             headers["Content-Type"] = content_type
         conn.request("POST" if data is not None else "GET", path,
@@ -819,7 +819,7 @@ class LoginTest(unittest.TestCase):
         conn = http.client.HTTPConnection(*self.server.server_address)
         conn.request("POST", "/login", body=b"email=me%40example.com&password=right-pass",
                      headers={"Content-Type": "application/x-www-form-urlencoded",
-                              "Host": "lead-desk.onrender.com", "Origin": "https://evil.example"})
+                              "Host": "lead-desk-pafc.onrender.com", "Origin": "https://evil.example"})
         self.assertEqual(conn.getresponse().status, 403)
         conn.close()
 
@@ -828,7 +828,7 @@ class LoginTest(unittest.TestCase):
         conn = http.client.HTTPConnection(*self.server.server_address)
         conn.request("POST", "/login", body=b"email=me%40example.com&password=right-pass",
                      headers={"Content-Type": "application/x-www-form-urlencoded",
-                              "Host": "lead-desk.onrender.com", **headers})
+                              "Host": "lead-desk-pafc.onrender.com", **headers})
         response = conn.getresponse()
         conn.close()
         return response
@@ -838,7 +838,7 @@ class LoginTest(unittest.TestCase):
         self.assertEqual(self.post_login(**{"Origin": "null", "Sec-Fetch-Site": "same-origin"}).status, 303)
         self.assertEqual(self.post_login(**{"Origin": "null", "Sec-Fetch-Site": "cross-site"}).status, 403)
         self.assertEqual(self.post_login(Origin="null").status, 403)
-        self.assertEqual(self.post_login(Origin="https://lead-desk.onrender.com").status, 303)
+        self.assertEqual(self.post_login(Origin="https://lead-desk-pafc.onrender.com").status, 303)
         self.assertEqual(self.request("/login")[0].getheader("Referrer-Policy"), "same-origin")
 
 
