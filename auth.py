@@ -95,6 +95,7 @@ LOGIN_PAGE = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Bima Bridge · Sign in</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%235b3fd6'/%3E%3Ctext x='16' y='22' font-size='15' font-family='sans-serif' font-weight='700' fill='white' text-anchor='middle'%3EBB%3C/text%3E%3C/svg%3E">
 <style>
   * { box-sizing:border-box; }
   body { margin:0; min-height:100vh; display:grid; place-items:center; background:#f6f7fb; color:#0f1424;
@@ -115,9 +116,9 @@ LOGIN_PAGE = """<!doctype html>
 </style></head>
 <body>
 <form method="post" action="/login">
-  <div class="logo">LD</div>
+  <div class="logo">BB</div>
   <h1>Bima Bridge</h1>
-  <p>Sign in to continue.</p>
+  <p>BimaKavach ABM prospecting. Sign in to continue.</p>
   {error}
   <label for="email">Email</label>
   <input id="email" name="email" type="email" autocomplete="username" required autofocus>
