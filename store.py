@@ -27,6 +27,8 @@ SHEET_COLUMNS = [
     "Email check",
     "Status",
     "Website",
+    "ABM POC",
+    "Sales POC",
 ]
 STATUSES = ["", "Contacted", "Replied", "Meeting", "Not interested", "Won"]
 
@@ -44,6 +46,9 @@ BRIEF_COLUMNS = [
     "Policy pointers",
     "Funding details",
     "Priority",
+    "Location",
+    "Sales POC",
+    "ABM POC",
 ]
 
 
@@ -192,7 +197,7 @@ def read_sheet():
 
 
 def write_rows(company_name, trigger, contacts, size="", similar="", policies="", priority="",
-               website=""):
+               website="", abm_poc="", sales_poc=""):
     """Add one row per POC, replacing the company's old rows. A follow-up Status already
     set for a person is kept. Returns where the rows went."""
     old = [r for r in read_sheet() if r and r[0] == company_name]
@@ -200,7 +205,7 @@ def write_rows(company_name, trigger, contacts, size="", similar="", policies=""
     kept = {r[2]: r[status_col] for r in old if len(r) > status_col}
     new = [[company_name, trigger, c["name"], c["email"], c["phone"], c["designation"], size,
             similar, policies, priority, c.get("email_check", ""), kept.get(c["name"], ""),
-            website]
+            website, abm_poc, sales_poc]
            for c in contacts]
     if sheets.configured():
         return sheets.write_rows(SHEET_COLUMNS, company_name, new)

@@ -96,6 +96,19 @@ def policies_text(pointers):
     return "; ".join(f"{p['policy']}: {p['why']}" if p["why"] else p["policy"] for p in pointers)
 
 
+def parse_policies_text(text):
+    """The reverse of policies_text. A use case may itself contain ";", so a new policy only
+    starts where a name followed by a colon does. Returns [{"policy", "why"}]."""
+    import re
+    out = []
+    bare = "|".join(re.escape(n) for n in ALL_POLICIES)  # a policy with no use case
+    for part in re.split(rf";\s*(?=[A-Z][A-Za-z' ]{{2,40}}:\s|(?:{bare})(?:;|$))", str(text or "")):
+        policy, _, why = part.partition(":")
+        if policy.strip():
+            out.append({"policy": policy.strip(), "why": why.strip()})
+    return out
+
+
 def funding_details(company_name, source_url):
     """Amount, round, investors and date from the funding news link. Empty if unclear."""
     if not source_url:

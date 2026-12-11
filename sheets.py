@@ -159,3 +159,62 @@ def write_rows(columns, company_name, rows, tab=TAB):
                 "sheetId": tab_id, "dimension": "ROWS", "startIndex": i, "endIndex": i + 1}}}
             for i in reversed(old)]})
     return f"{url()}#gid={tab_id}"
+
+
+# ---- Read-only access to other Google Sheets (the sales dump and the client list) ----
+# The app only reads these; it can never change them. Results are kept for a few minutes.
+_external = {}
+EXTERNAL_TTL = 300  # seconds
+
+
+def _readonly_get(sheet_id, path, **params):
+    """One read-only call to the Sheets API for a sheet shared with the service account."""
+    try:
+        from google.auth.transport.requests import AuthorizedSession
+        from google.oauth2 import service_account
+    except ImportError:
+        raise SheetError("Google libraries are missing. Run: pip install -r requirements.txt")
+    key_file = Path(__file__).parent / research.setting("GOOGLE_SERVICE_ACCOUNT_FILE")
+    try:
+        credentials = service_account.Credentials.from_service_account_file(
+            str(key_file), scopes=["https://www.googleapis.com/auth/spreadsheets.readonly"])
+    except (OSError, ValueError):
+        raise SheetError("The service account file could not be read.")
+    try:
+        response = AuthorizedSession(credentials).get(API + sheet_id + path, params=params, timeout=60)
+    except Exception:
+        raise SheetError("Google Sheets could not be reached.")
+    if response.status_code in (403, 404):
+        raise SheetError("A shared sheet cannot be read. Share it with the service account "
+                         "as Viewer.")
+    if not response.ok:
+        raise SheetError(f"Google Sheets returned error {response.status_code}.")
+    return response.json()
+
+
+def tab_titles(sheet_id, cache_seconds=EXTERNAL_TTL):
+    """Names of every tab of another sheet (cached), so new tabs are picked up on their own."""
+    import time
+    key = (sheet_id, "\0tabs")
+    hit = _external.get(key)
+    if hit and time.time() - hit[0] < cache_seconds:
+        return hit[1]
+    titles = [x["properties"]["title"]
+              for x in _readonly_get(sheet_id, "", fields="sheets.properties.title")["sheets"]]
+    _external[key] = (time.time(), titles)
+    return titles
+
+
+def read_external(sheet_id, tab=None, cache_seconds=EXTERNAL_TTL):
+    """All rows of one tab of another sheet, as lists of text. tab=None means the first tab.
+    Raises SheetError with a plain message if the sheet cannot be read."""
+    import time
+    key = (sheet_id, tab)
+    hit = _external.get(key)
+    if hit and time.time() - hit[0] < cache_seconds:
+        return hit[1]
+    if tab is None:
+        tab = tab_titles(sheet_id)[0]
+    rows = _readonly_get(sheet_id, f"/values/{quote(chr(39) + tab + chr(39))}").get("values", [])
+    _external[key] = (time.time(), rows)
+    return rows

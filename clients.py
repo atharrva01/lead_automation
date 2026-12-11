@@ -12,8 +12,98 @@ import re
 from pathlib import Path
 
 import research
+import sheets
 
 MOST = 4
+SHEET_MOST = 6      # similar clients when the live client sheet is used
+
+
+# ---- The live client sheet (CLIENTS_SHEET_ID). Read-only; falls back to clients.json ----
+# Headings are matched ignoring case and punctuation. The first non-empty one is used.
+SHEET_FIELDS = {
+    "names": ["company", "company name", "client name", "sibro crm company name"],
+    "industry": ["industry", "client industry", "sector"],
+    "sub": ["sub industry", "sub sector", "subindustry"],
+    "website": ["website"],
+    "ok": ["ok to mention", "can mention", "okay to mention"],
+}
+
+
+_parsed = [None, []]  # [tabs last read, their parsed clients]
+
+
+def sheet_configured():
+    return bool(research.setting("CLIENTS_SHEET_ID") and research.setting("GOOGLE_SERVICE_ACCOUNT_FILE"))
+
+
+def _heading(text):
+    return re.sub(r"[^a-z0-9]", "", str(text).lower())
+
+
+def _tab_rows():
+    """Rows of every tab of the client sheet (or only CLIENTS_TAB if that is set). Raises
+    SheetError if the sheet cannot be read."""
+    sid = research.setting("CLIENTS_SHEET_ID")
+    only = research.setting("CLIENTS_TAB")
+    return [sheets.read_external(sid, t) for t in ([only] if only else sheets.tab_titles(sid))]
+
+
+def _sheet_clients():
+    """One entry per client company, from every tab: {"name", "names", "industry", "sub",
+    "website", "ok"}. A client in any tab is a client. A small tab holding just Company and
+    Industry is the clean industry list: when there is one, industries come only from it.
+    None if the sheet is not set up or cannot be read."""
+    if not sheet_configured():
+        return None
+    try:
+        tabs = [t for t in _tab_rows() if t]
+    except sheets.SheetError:
+        return None
+    if _parsed[0] is not None and len(_parsed[0]) == len(tabs) and all(
+            a is b for a, b in zip(_parsed[0], tabs)):  # the reads are cached, so is the parse
+        return _parsed[1]
+    small = [t for t in tabs if len([h for h in t[0] if h.strip()]) <= 4]
+    found = {}
+    for rows in sorted(tabs, key=lambda t: t in small):  # the clean industry tab goes last
+        keys = [_heading(h) for h in rows[0]]
+        where = {f: [keys.index(_heading(n)) for n in names if _heading(n) in keys]
+                 for f, names in SHEET_FIELDS.items()}
+        clean = rows in small and bool(where["industry"]) and bool(where["names"])
+
+        def cells(row, field):
+            return [row[i].strip() for i in where[field] if i < len(row) and row[i].strip()]
+
+        for row in rows[1:]:
+            names = cells(row, "names")
+            if not names:
+                continue
+            entry = found.setdefault(_plain(names[0]), {
+                "name": names[0], "names": set(), "industry": "", "sub": "", "website": "",
+                "ok": True})
+            entry["names"].update(names)
+            for field in ("industry", "sub", "website"):
+                if field == "industry" and small and not clean:
+                    continue  # messy industry values are ignored when a clean list exists
+                value = (cells(row, field) or [""])[0]
+                if clean and field == "industry":
+                    entry[field] = value or entry[field]
+                else:
+                    entry[field] = entry[field] or value
+            flag = (cells(row, "ok") or [""])[0].lower()
+            if flag:  # a column that says No for any row keeps the client from being named
+                entry["ok"] = entry["ok"] and flag in ("yes", "y", "true", "ok")
+    _parsed[:] = [tabs, list(found.values())]
+    return _parsed[1]
+
+
+def _sheet_match(company_name):
+    target = _plain(company_name)
+    if not target:
+        return None
+    for entry in _sheet_clients() or []:
+        if target in {_plain(n) for n in entry["names"]}:
+            return entry
+    return None
 
 
 def _clients_file():
@@ -45,6 +135,9 @@ def _pool(company_name):
 
 def client_info(company_name):
     """{"name", "sector"} if this company is one of our clients, else None."""
+    if _sheet_clients() is not None:
+        hit = _sheet_match(company_name)
+        return {"name": hit["name"], "sector": hit["industry"]} if hit else None
     try:
         data = json.loads(_clients_file().read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -60,6 +153,9 @@ def client_info(company_name):
 
 def is_client(company_name):
     """Our client's name if this company is one of our clients, else ""."""
+    if _sheet_clients() is not None:
+        hit = _sheet_match(company_name)
+        return hit["name"] if hit else ""
     try:
         data = json.loads(_clients_file().read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -73,8 +169,44 @@ def is_client(company_name):
     return ""
 
 
+def _known_names():
+    """The well-known clients in clients.json, which land better in a pitch."""
+    try:
+        data = json.loads(_clients_file().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return set()
+    return {_plain(n) for names in (data.get("sectors") or {}).values() for n in names}
+
+
+def industries():
+    """The industry names in the client sheet (empty if it is not set up or has none)."""
+    return sorted({e["industry"] for e in _sheet_clients() or [] if e["industry"]})
+
+
+def similar_clients_from_sheet(company, entries):
+    """No AI here. The company's industry was named while its website was read; the
+    closest clients are the ones in that industry, well-known ones first (they land better
+    in a pitch), then those in the same sub-industry, then the sheet's own order."""
+    industry = company.get("industry") or ""
+    if not industry:  # never match the clients that have no industry written down
+        return []
+    me = _plain(company["name"])
+    group = [e for e in entries if e["industry"] == industry and e["ok"]
+             and me not in {_plain(n) for n in e["names"]}]
+    if not group:
+        return []
+    famous = _known_names()
+    group = sorted(group, key=lambda e: _plain(e["name"]) not in famous)  # stable sort
+    return [e["name"] for e in group[:SHEET_MOST]]
+
+
 def similar_clients(company):
-    """Up to four client names, most similar first. Empty if nothing is close."""
+    """Up to four client names (six from the live client sheet), most similar first.
+    Empty if nothing is close."""
+    entries = _sheet_clients()
+    if entries:  # the live list, once it has industries filled in
+        if any(e["industry"] for e in entries):
+            return similar_clients_from_sheet(company, entries)
     pool = _pool(company["name"])
     listing = "\n".join(f"- {sector}: {', '.join(names)}" for sector, names in pool.items() if names)
     about = company.get("description") or ""
