@@ -25,8 +25,13 @@ def _rules():
         return None
 
 
+# Used when the private file is missing or has no abm_team list, so the dropdown never
+# comes up empty. Names only; the file can override it.
+DEFAULT_ABM_TEAM = ["Ria", "Shravan", "Aagam", "Om", "Vienaa", "Chaitra", "Atharva"]
+
+
 def abm_team():
-    return (_rules() or {}).get("abm_team") or []
+    return (_rules() or {}).get("abm_team") or DEFAULT_ABM_TEAM
 
 
 def people_names():

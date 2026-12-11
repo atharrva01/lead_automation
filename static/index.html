@@ -363,7 +363,7 @@ let INDUSTRIES = [];
     INDUSTRIES = t.industries || [];
     (t.abm || []).forEach(n => { const o = el("option", "", n); o.value = n; $("abm").append(o); });
     $("abm").value = localStorage.getItem("abm") || "";
-  } catch (e) { /* the card still works without the list */ }
+  } catch (e) { toast("Could not load the team list. Refresh the page.", "error"); }
 })();
 $("abm").onchange = () => localStorage.setItem("abm", $("abm").value);
 

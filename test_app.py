@@ -323,6 +323,12 @@ class AppTest(unittest.TestCase):
         self.assertEqual(history.lookup("Nobody Ltd"), [])
         self.assertEqual(history.lookup("Other"), [])  # no partial-name matches
 
+    def test_abm_dropdown_never_comes_up_empty(self):
+        with mock.patch.object(sales_poc, "_rules", return_value=None):
+            self.assertEqual(sales_poc.abm_team(), sales_poc.DEFAULT_ABM_TEAM)
+        with mock.patch.object(sales_poc, "_rules", return_value={"teams": []}):
+            self.assertIn("Atharva", sales_poc.abm_team())
+
     def test_every_tab_is_searched_including_ones_nobody_listed(self):
         self.sales_sheet()
         rows = history.lookup("RRP S4E Innovation Private Limited")
